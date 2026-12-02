@@ -1,4 +1,4 @@
-import { clearSession, createLoginToken, currentSession, issuedAtOfLink, readLoginToken, sameOrigin, setSession } from '../lib/security.js';
+import { clearSession, createLoginToken, currentSession, issuedAtOfLink, readLoginToken, rememberedSession, restoreSessionToken, sameOrigin, setSession } from '../lib/security.js';
 import { currentLoginField, ensureLoginField, ensureLoginTag, findContact, getContact, normaliseEmail, sendLoginLink } from '../lib/systeme.js';
 import { canUseBot, currentStatus, syncStatus } from '../lib/botStatus.js';
 import { hasAnswered, saveConsent } from '../lib/consent.js';
@@ -24,8 +24,7 @@ function publicUrl(req) {
 
 // Wie lang ingelogd blijft, wordt bij elk bezoek opnieuw gecontroleerd in Systeme.io:
 // is de toegangstag weg (bijvoorbeeld na een terugbetaling), dan vervalt de toegang direct.
-async function activeSession(req) {
-  const session = currentSession(req);
+async function activeSession(session) {
   if (!session) return null;
   if (!session.remember) return session;
   const id = /^SIO-(\d{1,20})$/.exec(session.code)?.[1];
@@ -53,7 +52,7 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   try {
     if (req.method === 'GET') {
-      const session = await activeSession(req);
+      const session = await activeSession(currentSession(req));
       if (!session) return res.status(401).json({ error: 'Log opnieuw in.' });
       return res.status(200).json({ loggedIn: true, consentAnswered: await consentAnswered(session) });
     }
@@ -62,15 +61,28 @@ export default async function handler(req, res) {
     if (!sameOrigin(req)) return res.status(403).end();
     const action = req.body?.action;
 
+    if (action === 'restore') {
+      const session = await activeSession(rememberedSession(req));
+      if (!session) {
+        clearSession(res);
+        return res.status(200).json({ loggedIn: false });
+      }
+      return res.status(200).json({
+        loggedIn: true,
+        token: restoreSessionToken(session),
+        consentAnswered: await consentAnswered(session)
+      });
+    }
+
     if (action === 'renew') {
-      const session = await activeSession(req);
+      const session = await activeSession(currentSession(req));
       if (!session) return res.status(401).json({ error: 'Log opnieuw in.' });
-      return res.status(200).json({ loggedIn: true, token: setSession(res, session.code, session.remember) });
+      return res.status(200).json({ loggedIn: true, token: setSession(res, session.code, session.remember, false) });
     }
 
     // Toestemmingsvraag beantwoord (ja of nee); wordt met datum en versie vastgelegd in Systeme.io.
     if (action === 'consent') {
-      const session = await activeSession(req);
+      const session = await activeSession(currentSession(req));
       const id = contactIdOf(session);
       if (!session || !id) return res.status(401).json({ error: 'Log opnieuw in.' });
       if (typeof req.body?.choice !== 'boolean') return res.status(400).json({ error: 'Ongeldige aanvraag.' });
