@@ -163,12 +163,24 @@ export default function App() {
       setSessionNotice(reason === 'idle' ? 'Je bent automatisch uitgelogd na 30 minuten zonder activiteit. Log opnieuw in om verder te gaan.' : reason === 'expired' ? 'Je sessie is verlopen. Log opnieuw in om verder te gaan.' : '');
     });
     let cancelled = false;
+    if (readAuthReturn(window.location).loginToken) {
+      tabSession.clear();
+      setChecking(false);
+      return unsubscribe;
+    }
     const generation = sessionGeneration.current;
-    if (Object.keys(readAuthReturn(window.location)).length) tabSession.clear();
-    if (tabSession.token()) {
-      api("session").then(data => { if (!cancelled && generation === sessionGeneration.current && tabSession.token()) { setConsentNeeded(data?.consentAnswered === false); setLoggedIn(true); } })
-        .catch(() => tabSession.clear('expired')).finally(() => { if (!cancelled) setChecking(false); });
-    } else setChecking(false);
+    const hadToken = Boolean(tabSession.token());
+    const sessionRequest = hadToken
+      ? api("session")
+      : api("session", { method: "POST", body: JSON.stringify({ action: "restore" }) });
+    sessionRequest.then(data => {
+      if (cancelled || generation !== sessionGeneration.current || !data.loggedIn) return;
+      if (data.token) tabSession.start(data.token, true);
+      setConsentNeeded(data.consentAnswered === false);
+      setLoggedIn(true);
+    }).catch(() => {
+      if (!cancelled && hadToken && generation === sessionGeneration.current) tabSession.clear('expired');
+    }).finally(() => { if (!cancelled) setChecking(false); });
     return () => { cancelled = true; unsubscribe(); };
   }, []);
   useEffect(() => {
