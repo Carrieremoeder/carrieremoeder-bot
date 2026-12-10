@@ -3,6 +3,8 @@ import * as K from './designTokens.js';
 import { tabSession } from './browserSession.js';
 import AccountLinks from './AccountLinks.jsx';
 
+const BOT_PURCHASE_URL = 'https://www.meestermasha.nl/always-in-control-bot#section-f877cd3a';
+
 // Inloggen zonder wachtwoord: de klant vult zijn e-mailadres in en ontvangt via Systeme.io een inloglink.
 export function readAuthReturn(location) {
   const token = new URLSearchParams(location.search).get('login');
@@ -54,6 +56,10 @@ export default function EmailLogin({ api, onLogin, notice, styles: g }) {
     {notice && <p role="status" style={panel}>{notice}</p>}
     {step === 'verifying' && <p role="status" style={panel}>Je wordt ingelogd…</p>}
     {message && <p role="status" style={panel}>{message}</p>}
+    {step === 'email' && <div style={{ ...panel, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px 12px' }}>
+      <span>Heb je de Bot nog niet?</span>
+      <a href={BOT_PURCHASE_URL} style={{ ...g.btnG, display: 'inline-block', textDecoration: 'none' }}>Bot aanschaffen</a>
+    </div>}
     {step === 'email' && <form onSubmit={submit}>
       <div style={g.fldGrp}>
         <label htmlFor="login-email" style={g.lbl}>E-mailadres</label>
