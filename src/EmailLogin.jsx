@@ -52,6 +52,9 @@ export default function EmailLogin({ api, onLogin, notice, styles: g }) {
   return <div style={{ ...g.loginWrap, margin: '40px auto' }}>
     <h1 style={g.loginH}>Always In Control Bot</h1>
     <p style={{ fontSize: '12px', color: K.kleur.tekstMeta, margin: '0 0 16px', lineHeight: 1.7 }}>Je praat hier met AI. De Bot geeft geen juridisch, therapeutisch of medisch advies.</p>
+    {step === 'email' && <p style={{ margin: '0 0 16px', fontSize: '13px', color: K.kleur.tekstZacht }}>
+      Heb je de Bot al? <a href="#inloggen" style={{ ...linkStyle, fontWeight: '700' }}>Direct inloggen ↓</a>
+    </p>}
     {step === 'email' && <section aria-labelledby="bot-purchase-heading" style={{ ...panel, background: K.kleur.vlakAccent, borderColor: K.kleur.accentRand, padding: '16px' }}>
       <h2 id="bot-purchase-heading" style={{ ...K.serifKop('26px'), margin: '0 0 6px' }}>Het volgende appje doen we samen.</h2>
       <p style={{ margin: '0 0 12px' }}>Je ex vraagt hoe laat je de kinderen brengt. En voor je het weet typ je een hele reactie op die ene sneer erboven. Pak de Bot erbij. Samen haal je de afspraak uit het appje. De Bot stelt een antwoord voor en jij kiest wat je stuurt.</p>
@@ -60,7 +63,9 @@ export default function EmailLogin({ api, onLogin, notice, styles: g }) {
     {notice && <p role="status" style={panel}>{notice}</p>}
     {step === 'verifying' && <p role="status" style={panel}>Je wordt ingelogd…</p>}
     {message && <p role="status" style={panel}>{message}</p>}
-    {step === 'email' && <form onSubmit={submit}>
+    {step === 'email' && <form aria-labelledby="inloggen" onSubmit={submit}>
+      <h2 id="inloggen" tabIndex={-1} style={{ ...K.serifKop('26px'), margin: '0 0 6px', scrollMarginTop: '16px' }}>Inloggen bij de Bot</h2>
+      <p style={{ margin: '0 0 14px', fontSize: '13px', lineHeight: 1.65, color: K.kleur.tekstZacht }}>Gebruik het e-mailadres waarmee je de Bot hebt gekocht.</p>
       <div style={g.fldGrp}>
         <label htmlFor="login-email" style={g.lbl}>E-mailadres</label>
         <input id="login-email" name="email" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" spellCheck={false} required maxLength={254} style={g.inp} value={email} onChange={event => setEmail(event.target.value)} placeholder="jouw@email.nl" disabled={loading} />
@@ -74,7 +79,6 @@ export default function EmailLogin({ api, onLogin, notice, styles: g }) {
       <p style={{ fontSize: '12px', color: K.kleur.tekstMeta, marginTop: '14px', lineHeight: 1.7 }}>Je hebt geen wachtwoord nodig. Je ontvangt een link per e-mail waarmee je direct inlogt. De link is 24 uur geldig. Je gesprekken worden nooit bewaard.</p>
     </form>}
     {step === 'sent' && <button type="button" style={{ ...linkStyle, marginTop: '4px' }} onClick={() => { setStep('email'); setMessage(''); }}>← Ander e-mailadres gebruiken</button>}
-    <p style={{ fontSize: '12px', color: K.kleur.tekstMeta, marginTop: '22px', lineHeight: 1.7 }}>Gebruik het e-mailadres waarmee je Always In Control Bot hebt gekocht.</p>
     <AccountLinks style={{ marginTop: '28px', paddingTop: '14px', borderTop: `1px solid ${K.kleur.randVeld}` }} />
   </div>;
 }
