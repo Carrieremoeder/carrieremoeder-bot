@@ -56,7 +56,7 @@ export default function EmailLogin({ api, onLogin, notice, styles: g }) {
     </p>}
     {step === 'email' && <section aria-labelledby="bot-purchase-heading" style={{ ...panel, background: K.kleur.vlakAccent, borderColor: K.kleur.accentRand, padding: '16px' }}>
       <h2 id="bot-purchase-heading" style={{ ...K.serifKop('26px'), margin: '0 0 6px' }}>Het volgende appje van je ex doen we samen.</h2>
-      <p style={{ margin: '0 0 12px' }}>Ik heb de Bot gemaakt om met je mee te denken zoals ik zelf naar zo’n appje kijk, als familierechtadvocaat, pedagoog én moeder. Samen kom je tot een antwoord dat bij je past.</p>
+      <p style={{ margin: '0 0 12px' }}>Ik heb mijn aanpak als familierechtadvocaat, pedagoog én moeder in de Bot gestopt. Samen vertaal je ‘Moet ik hier nou wéér op reageren?’ naar bijvoorbeeld ‘Vanavond lukt het niet. We houden het bij zondag om zes.’ En dan kun je weer verder met je avond.</p>
       <a href={BOT_PURCHASE_URL} style={{ ...g.btnP, width: '100%', minHeight: '44px', background: K.kleur.accent, color: K.kleur.opWit, textDecoration: 'none', textTransform: 'none', letterSpacing: 'normal', fontSize: '14px' }}>Bot aanschaffen →</a>
     </section>}
     {notice && <p role="status" style={panel}>{notice}</p>}
