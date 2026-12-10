@@ -51,11 +51,10 @@ export default function EmailLogin({ api, onLogin, notice, styles: g }) {
   const panel = { background: K.kleur.kaartZacht, border: `1px solid ${K.kleur.randVeld}`, padding: '12px 14px', marginBottom: '20px', fontSize: '13px', lineHeight: 1.65, color: K.kleur.tekstZacht };
   return <div style={{ ...g.loginWrap, margin: '40px auto' }}>
     <h1 style={g.loginH}>Always In Control Bot</h1>
-    <p style={{ ...g.loginP, marginBottom: '18px' }}>Een lastig appje van je ex? Vertel wat er speelt of plak het bericht zonder namen. De Bot helpt je kiezen óf je reageert en geeft je zo nodig een tekstvoorstel.</p>
     <p style={{ fontSize: '12px', color: K.kleur.tekstMeta, margin: '0 0 16px', lineHeight: 1.7 }}>Je praat hier met AI. De Bot geeft geen juridisch, therapeutisch of medisch advies.</p>
     {step === 'email' && <section aria-labelledby="bot-purchase-heading" style={{ ...panel, background: K.kleur.vlakAccent, borderColor: K.kleur.accentRand, padding: '16px' }}>
-      <h2 id="bot-purchase-heading" style={{ ...K.serifKop('26px'), margin: '0 0 6px' }}>Al drie keer je antwoord getypt?</h2>
-      <p style={{ margin: '0 0 12px' }}>Met de Bot erbij zie je sneller welke zin je kunt sturen. En welke je gewoon kunt wissen.</p>
+      <h2 id="bot-purchase-heading" style={{ ...K.serifKop('26px'), margin: '0 0 6px' }}>Het volgende appje doen we samen.</h2>
+      <p style={{ margin: '0 0 12px' }}>Je ex vraagt hoe laat je de kinderen brengt. En voor je het weet typ je een hele reactie op die ene sneer erboven. Pak de Bot erbij. Samen haal je de afspraak uit het appje. De Bot stelt een antwoord voor en jij kiest wat je stuurt.</p>
       <a href={BOT_PURCHASE_URL} style={{ ...g.btnP, width: '100%', minHeight: '44px', background: K.kleur.accent, color: K.kleur.opWit, textDecoration: 'none', textTransform: 'none', letterSpacing: 'normal', fontSize: '14px' }}>Bot aanschaffen →</a>
     </section>}
     {notice && <p role="status" style={panel}>{notice}</p>}
