@@ -56,7 +56,7 @@ export default function EmailLogin({ api, onLogin, notice, styles: g }) {
       Heb je de Bot al? <a href="#inloggen" style={{ ...linkStyle, fontWeight: '700' }}>Direct inloggen ↓</a>
     </p>}
     {step === 'email' && <section aria-labelledby="bot-purchase-heading" style={{ ...panel, background: K.kleur.vlakAccent, borderColor: K.kleur.accentRand, padding: '16px' }}>
-      <h2 id="bot-purchase-heading" style={{ ...K.serifKop('26px'), margin: '0 0 6px' }}>Het volgende appje doen we samen.</h2>
+      <h2 id="bot-purchase-heading" style={{ ...K.serifKop('26px'), margin: '0 0 6px' }}>Het volgende appje van je ex doen we samen.</h2>
       <p style={{ margin: '0 0 12px' }}>Je ex vraagt hoe laat je de kinderen brengt. En voor je het weet typ je een hele reactie op die ene sneer erboven. Pak de Bot erbij. Samen haal je de afspraak uit het appje. De Bot stelt een antwoord voor en jij kiest wat je stuurt.</p>
       <a href={BOT_PURCHASE_URL} style={{ ...g.btnP, width: '100%', minHeight: '44px', background: K.kleur.accent, color: K.kleur.opWit, textDecoration: 'none', textTransform: 'none', letterSpacing: 'normal', fontSize: '14px' }}>Bot aanschaffen →</a>
     </section>}
