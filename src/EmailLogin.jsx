@@ -56,7 +56,7 @@ export default function EmailLogin({ api, onLogin, notice, styles: g }) {
     </p>}
     {step === 'email' && <section aria-labelledby="bot-purchase-heading" style={{ ...panel, background: K.kleur.vlakAccent, borderColor: K.kleur.accentRand, padding: '16px' }}>
       <h2 id="bot-purchase-heading" style={{ ...K.serifKop('26px'), margin: '0 0 6px' }}>Een appje van je ex. En nu?</h2>
-      <p style={{ margin: '0 0 12px' }}>Masha Kager, familierechtadvocaat, pedagoog én gescheiden moeder, bouwde deze communicatiecoach rond haar STOP–KIJK–KIES-aanpak. Eerst haal je de vraag uit het appje. Dan kijk je óf je moet reageren en wat je kunt terugsturen. Het volgende appje van je ex doen we samen.</p>
+      <p style={{ margin: '0 0 12px' }}>Masha Kager, familierechtadvocaat, pedagoog én gescheiden moeder, hielp al honderden ouders met de communicatie met hun ex. In deze Bot zit de aanpak waarmee ze die ouders begeleidt. Dus als je denkt ‘wat moet ik met dit appje?’, helpt de Bot je stap voor stap kiezen wat je doet.</p>
       <a href={BOT_PURCHASE_URL} style={{ ...g.btnP, width: '100%', minHeight: '44px', background: K.kleur.accent, color: K.kleur.opWit, textDecoration: 'none', textTransform: 'none', letterSpacing: 'normal', fontSize: '14px' }}>Bot aanschaffen →</a>
     </section>}
     {notice && <p role="status" style={panel}>{notice}</p>}
