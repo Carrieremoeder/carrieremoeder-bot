@@ -16,5 +16,10 @@ export default function AccountLinks({ style }) {
       {i > 0 && <span aria-hidden="true"> · </span>}
       <a href={l.href} target="_blank" rel="noopener" style={link}>{l.label}</a>
     </span>)}
+    <details style={{ marginTop: '6px' }}>
+      <summary>Privacy bij het bewaren van een gesprek</summary>
+      <p>Je kunt ervoor kiezen je laatste gesprek in deze browser te bewaren om later verder te gaan. De browser bewaart alleen de tekst van dat gesprek en een code om het aan je account te koppelen. De lokale kopie van het gesprek wordt niet naar een opslagserver gestuurd. Als je een nieuw bericht verstuurt, verwerkt de coach je bericht en de recente gesprekstekst om te antwoorden.</p>
+      <p>De keuze staat standaard uit. Gebruik ze alleen op je eigen apparaat. Je kunt de lokale kopie wissen via het gesprekkenmenu, door uit te loggen of door de sitegegevens van de Bot te wissen. Na 30 dagen zonder update van de lokale kopie vervalt die en wordt ze bij het volgende bezoek verwijderd.</p>
+    </details>
   </nav>;
 }

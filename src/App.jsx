@@ -1,3 +1,4 @@
+import { clearLocalConversation, readLocalConversation, saveLocalConversation } from "./localConversation.js";
 import { readCoachReply } from "../lib/coachStream.js";
 import * as K from "./designTokens.js";
 import { useState, useEffect, useRef } from "react";
@@ -128,6 +129,9 @@ const QUICK_CHOICES = [
 ];
 
 export default function App() {
+  const [rememberConversation, setRememberConversation] = useState(false);
+  const [storageError, setStorageError] = useState("");
+  const conversationOwner = useRef("");
   const [loggedIn, setLoggedIn] = useState(false);
   const [checking, setChecking] = useState(true);
   const [consentNeeded, setConsentNeeded] = useState(false);
@@ -158,6 +162,7 @@ export default function App() {
       sessionGeneration.current += 1;
       chatController.current?.abort();
       imageReader.current?.abort();
+      conversationOwner.current = ""; setRememberConversation(false); setStorageError("");
       setLoggedIn(false); setConsentNeeded(false); setConsentError(""); setHistory([]); setConversations([]); setActiveId(null);
       setInput(""); setPendingImg(null); setChatError(""); setLoading(false); setUploadingImg(false); setIdleSeconds(null); setLightMode(false);
       setSessionNotice(reason === 'idle' ? 'Je bent automatisch uitgelogd na 30 minuten zonder activiteit. Log opnieuw in om verder te gaan.' : reason === 'expired' ? 'Je sessie is verlopen. Log opnieuw in om verder te gaan.' : '');
@@ -177,6 +182,7 @@ export default function App() {
       if (cancelled || generation !== sessionGeneration.current || !data.loggedIn) return;
       if (data.token) tabSession.start(data.token, true);
       setConsentNeeded(data.consentAnswered === false);
+      restoreConversation(data);
       setLoggedIn(true);
     }).catch(() => {
       if (!cancelled && hadToken && generation === sessionGeneration.current) tabSession.clear('expired');
@@ -238,8 +244,49 @@ export default function App() {
     else scrollRef.current?.scrollTo({ top: 0 });
   }, [history, loading]);
 
-  // Privacy: gesprekken bestaan alleen in dit tabblad en worden nergens opgeslagen.
-  function saveConversations(convs) { if (!tabSession.token()) return; setConversations(convs); }
+  function restoreConversation(data) {
+    conversationOwner.current = data.conversationOwner || "";
+    try {
+      const saved = readLocalConversation();
+      if (!conversationOwner.current || saved?.owner !== conversationOwner.current) return;
+      setRememberConversation(true);
+      if (saved.conversation) {
+        setConversations([saved.conversation]);
+        setActiveId(saved.conversation.id);
+        setHistory(saved.conversation.messages);
+      }
+    } catch { setStorageError("Gesprekken bewaren is in deze browser niet beschikbaar."); }
+  }
+
+  function toggleRememberConversation(enabled) {
+    const owner = conversationOwner.current;
+    try {
+      if (enabled) {
+        const active = conversations.find(conversation => conversation.id === activeId && conversation.messages.length);
+        saveLocalConversation(owner, active);
+      } else {
+        clearLocalConversation(owner);
+      }
+      setRememberConversation(enabled);
+      setStorageError("");
+    } catch { setStorageError("De browser kon deze wijziging niet opslaan."); }
+  }
+
+  function saveConversations(convs, latestId) {
+    if (!tabSession.token()) return;
+    setConversations(convs);
+    if (!rememberConversation) return;
+    const owner = conversationOwner.current;
+    try {
+      const saved = readLocalConversation();
+      if (saved?.owner !== owner) {
+        setRememberConversation(false);
+        return;
+      }
+      const latest = convs.find(conversation => conversation.id === (latestId ?? saved.conversation?.id) && conversation.messages.length);
+      if (latestId || (!latest && saved.conversation)) saveLocalConversation(owner, latest);
+    } catch { setStorageError("Het laatste gesprek kon niet worden bewaard."); }
+  }
 
   function closeMobileMenu() { if (window.innerWidth <= 720) setSidebarOpen(false); }
 
@@ -270,7 +317,7 @@ export default function App() {
       const rawText = firstUser ? (typeof firstUser.content === "string" ? firstUser.content : firstUser.display?.text || "Gesprek") : "Gesprek";
       return { ...c, messages: msgs, title: rawText.slice(0, 45) + (rawText.length > 45 ? "..." : "") };
     });
-    saveConversations(updated);
+    saveConversations(updated, targetId);
   }
 
   async function send() {
@@ -340,7 +387,16 @@ export default function App() {
     finally { setConsentSaving(false); }
   }
 
-  function logout() { tabSession.clear(); api("session", { method: "DELETE" }).catch(() => {}); }
+  function logout() {
+    let notice = "";
+    try { clearLocalConversation(conversationOwner.current); }
+    catch {
+      notice = "De browser kon het bewaarde gesprek niet wissen. Wis de sitegegevens van de Bot in je browser.";
+    }
+    api("session", { method: "DELETE" }).catch(() => {});
+    tabSession.clear();
+    if (notice) setSessionNotice(notice);
+  }
   // Privacy: het bestand wordt in de browser gemaakt en direct op het apparaat van de gebruiker opgeslagen.
   // Privacy: het bestand wordt alleen in de browser gelezen; er gaat niets naar de server tot de gebruiker verder praat.
   function importConversation(file) {
@@ -367,7 +423,7 @@ export default function App() {
       const id = Date.now();
       const first = restored.find(m => m.role === "user")?.content || "Eerder gesprek";
       const conv = { id, title: "Vervolg: " + first.slice(0, 35) + (first.length > 35 ? "..." : ""), date: new Date().toLocaleDateString("nl-NL"), messages: restored };
-      saveConversations([conv, ...conversations]); setActiveId(id); setHistory(restored); closeMobileMenu();
+      saveConversations([conv, ...conversations], id); setActiveId(id); setHistory(restored); closeMobileMenu();
     };
     reader.readAsText(file, "utf-8");
   }
@@ -450,7 +506,7 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
     <div style={{ ...g.page, overflowY: "auto" }}>
       <style>{CSS}</style>
       <BrandHeader />
-      <EmailLogin api={api} styles={g} notice={sessionNotice} onLogin={data => { setSessionNotice(""); setConsentNeeded(data?.consentAnswered === false); setLoggedIn(true); }} />
+      <EmailLogin api={api} styles={g} notice={sessionNotice} onLogin={data => { setSessionNotice(""); restoreConversation(data); setConsentNeeded(data?.consentAnswered === false); setLoggedIn(true); }} />
     </div>
   );
   if (consentNeeded) return (
@@ -476,7 +532,15 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
         {sidebarOpen && <aside id="gesprekkenmenu" aria-label="Gesprekken" className="chat-sidebar" style={g.sidebar}>
           <button style={g.newBtn} disabled={loading} onClick={newConversation}>+ Nieuw gesprek</button>
           <div style={g.sideHeader}>Gesprekken</div>
-          <div style={{ padding: "0 16px 14px", fontSize: "11px", lineHeight: 1.6, color: C.muted }}>Gesprekken worden niet bewaard. Wil je er een houden? Kies "Gesprek downloaden".</div>
+          <div style={{ padding: "0 16px 14px", fontSize: "12px", lineHeight: 1.6 }}>
+            {conversationOwner.current && <label style={{ display: "block" }}>
+              <input type="checkbox" checked={rememberConversation} onChange={event => toggleRememberConversation(event.target.checked)} />
+              {" "}Onthoud mijn laatste gesprek op dit apparaat
+            </label>}
+            <p style={{ color: C.muted }}>Open bij je volgende bezoek automatisch je laatste gesprek in deze browser. Gebruik dit alleen op je eigen apparaat. Bij uitloggen wordt de lokale kopie gewist.</p>
+            {rememberConversation && <button type="button" style={g.ghostBtn} onClick={() => toggleRememberConversation(false)}>Wis lokaal bewaard gesprek</button>}
+            {storageError && <p role="status">{storageError}</p>}
+          </div>
           {conversations.length === 0 && <div style={{ padding: "10px 16px", fontSize: "12px", color: C.muted }}>Nog geen gesprekken</div>}
           {conversations.map(conv => (
             <div key={conv.id} style={g.convItem(conv.id === activeId)}>
@@ -518,7 +582,7 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
                   <button type="button" onClick={() => fileRef.current?.click()} style={{ background: "none", border: "none", padding: 0, color: C.dark, textDecoration: "underline", textUnderlineOffset: "3px", cursor: "pointer", fontSize: "13px" }}>Verder met een eerder gesprek</button>
                   {" "}· kies een gesprek dat je eerder hebt gedownload.
                 </p>
-                <p style={{ ...g.emptyP, fontSize: "12px", color: C.muted, marginTop: "14px" }}>Je praat met een AI-coach, niet met een mens; dit is geen juridisch, therapeutisch of medisch advies. Gesprekken worden niet opgeslagen: download zelf wat je wilt houden.</p>
+                <p style={{ ...g.emptyP, fontSize: "12px", color: C.muted, marginTop: "14px" }}>Je praat met een AI-coach, niet met een mens; dit is geen juridisch, therapeutisch of medisch advies. Je kunt je gesprek downloaden of ervoor kiezen je laatste gesprek in deze browser te bewaren.</p>
                 {!sidebarOpen && <CrisisNote style={{ marginTop: "14px", maxWidth: "560px", fontSize: "12px" }} />}
               </div>}
               {lightMode && <p role="status" style={{ fontSize: "12px", color: K.kleur.tekstZacht, lineHeight: 1.5, margin: "0 0 8px" }}>Je hebt vandaag je berichten met de uitgebreide coach gebruikt. De coach helpt je verder in een lichtere versie. Morgen staat de uitgebreide coach weer voor je klaar.</p>}
