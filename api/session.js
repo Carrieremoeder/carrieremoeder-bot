@@ -1,5 +1,5 @@
 import { clearSession, conversationOwner, createLoginToken, currentSession, issuedAtOfLink, readLoginToken, rememberedSession, restoreSessionToken, sameOrigin, setSession } from '../lib/security.js';
-import { currentLoginField, ensureLoginField, ensureLoginTag, findContact, getContact, normaliseEmail, sendLoginLink } from '../lib/systeme.js';
+import { currentLoginField, findContact, getContact, normaliseEmail, sendLoginLink, setLinkField } from '../lib/systeme.js';
 import { billingContactId, canUseBot, currentStatus, syncStatus } from '../lib/botStatus.js';
 import { hasAnswered, saveConsent } from '../lib/consent.js';
 
@@ -96,13 +96,22 @@ export default async function handler(req, res) {
     if (action === 'request-link') {
       const email = normaliseEmail(req.body?.email);
       if (!email) return res.status(400).json({ error: 'Vul een geldig e-mailadres in.' });
-      // Zorgt dat het veld en de tag in Systeme.io bestaan (eenmalig), zodat de automatisering ze kan gebruiken.
-      await ensureLoginField();
-      await ensureLoginTag();
       const contact = await findContact(email);
       if (contact && await freshAccess(contact)) {
         const recentlySent = Date.now() - issuedAtOfLink(currentLoginField(contact)) < RESEND_COOLDOWN_MS;
-        if (!recentlySent) await sendLoginLink(contact, `${publicUrl(req)}/?login=${createLoginToken(contact.id, Date.now(), req.body?.remember === true)}`);
+        if (!recentlySent) {
+          const link = `${publicUrl(req)}/?login=${createLoginToken(contact.id, Date.now(), req.body?.remember === true)}`;
+          if (contact.unsubscribed === true) {
+            // Geen herinschrijving: alleen een aangevraagde, noodzakelijke servicemail.
+            // Bewaar het veld voor dezelfde 60-secondenlimiet als de reguliere route.
+            if (!req.transactionalMail) throw new Error('Transactionele mailservice niet beschikbaar');
+            await setLinkField(contact, link);
+            const result = await req.transactionalMail.sendLoginLink(email, link);
+            if (result?.accepted !== true) throw new Error('Transactionele mail niet geaccepteerd');
+          } else {
+            await sendLoginLink(contact, link);
+          }
+        }
       }
       return res.status(200).json({ sent: true, message: SENT_MESSAGE });
     }
