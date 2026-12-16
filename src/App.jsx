@@ -589,14 +589,14 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
               {chatError && <p role="alert" style={g.err}>{chatError} Je bericht staat nog klaar om opnieuw te versturen.</p>}
               <textarea aria-label="Jouw bericht" ref={taRef} style={{ ...g.chatTa, ...(history.length === 0 ? { minHeight: "110px" } : {}) }} value={input}
                 onChange={e => { setInput(e.target.value); if (taRef.current) { taRef.current.style.height = "auto"; taRef.current.style.height = Math.min(taRef.current.scrollHeight, 120) + "px"; } }}
-                onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
+                enterKeyHint="enter"
                 placeholder="Plak hier het bericht van je ex, of beschrijf de situatie..." rows={1} />
               <div style={{ ...g.inputRow, justifyContent: history.length ? "space-between" : "flex-end" }}>
                 {history.length > 0 && <button type="button" style={g.attachBtn(false)} onClick={downloadConversation} disabled={loading} title="Sla dit gesprek op als bestand op je eigen apparaat">↓ Gesprek downloaden</button>}
-                <button aria-label="Bericht versturen" style={g.sendBtn(loading || (!input.trim() && !pendingImg))} onClick={send} disabled={loading || (!input.trim() && !pendingImg)}>Versturen →</button>
+                <button type="button" aria-label="Bericht versturen" style={g.sendBtn(loading || (!input.trim() && !pendingImg))} onClick={send} disabled={loading || (!input.trim() && !pendingImg)}>Versturen →</button>
               </div>
               <div className="composer-hints" style={{ display: "flex", justifyContent: "space-between", gap: "18px", marginTop: "10px", lineHeight: 1.6 }}>
-                <span className="keyboard-hint" style={{ fontSize: "10px", color: C.muted }}>Shift+Enter voor een nieuwe regel</span>
+                <span className="keyboard-hint" style={{ fontSize: "10px", color: C.muted }}>Enter voor een nieuwe regel</span>
                 <span style={{ fontSize: "10px", color: C.muted }}>AI-coach, geen mens · Maak namen en andere herkenbare details onleesbaar vóór je iets deelt</span>
               </div>
             </div>
