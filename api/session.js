@@ -1,14 +1,15 @@
 import { clearSession, conversationOwner, createLoginToken, currentSession, issuedAtOfLink, readLoginToken, rememberedSession, restoreSessionToken, sameOrigin, setSession } from '../lib/security.js';
 import { currentLoginField, ensureLoginField, ensureLoginTag, findContact, getContact, normaliseEmail, sendLoginLink } from '../lib/systeme.js';
-import { canUseBot, currentStatus, syncStatus } from '../lib/botStatus.js';
+import { billingContactId, canUseBot, currentStatus, syncStatus } from '../lib/botStatus.js';
 import { hasAnswered, saveConsent } from '../lib/consent.js';
 
 // Bij abonnees de status eerst vers ophalen uit Systeme.io (lifetime klanten hebben geen status).
 async function freshAccess(contact) {
   if (!contact) return false;
   // Abonnees én gestopte abonnees opnieuw controleren: wie alsnog betaalt, krijgt zo vanzelf weer toegang.
-  if (/^(abonnee|gestopt|herroepen)/i.test(currentStatus(contact))) {
-    try { contact = await syncStatus(contact); } catch (error) { console.error('Bot status:', { status: error?.status || 0, detail: String(error?.detail || error?.message || '').slice(0, 200) }); }
+  const linked = billingContactId(contact) !== String(contact.id);
+  if (linked || /^(abonnee|gestopt|herroepen)/i.test(currentStatus(contact))) {
+    try { contact = await syncStatus(contact); } catch (error) { if (linked) return false; console.error('Bot status:', { status: error?.status || 0, detail: String(error?.detail || error?.message || '').slice(0, 200) }); }
   }
   return canUseBot(contact);
 }
