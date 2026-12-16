@@ -9,12 +9,12 @@ import herroepen from '../../api/herroepen.js';
 
 const routes = { chat, session, sync, opzeggen, 'opzeg-check': opzegCheck, herroepen };
 
-function makeReq(request, body) {
+function makeReq(request, body, transactionalMail) {
   const url = new URL(request.url);
   const headers = {};
   request.headers.forEach((value, key) => { headers[key.toLowerCase()] = value; });
   if (!headers.host) headers.host = url.host;
-  return { method: request.method, url: url.pathname + url.search, headers, body };
+  return { method: request.method, url: url.pathname + url.search, headers, body, transactionalMail };
 }
 
 function makeRes() {
@@ -86,7 +86,7 @@ export async function onRequest(context) {
 
   const { res, ready, finish } = makeRes();
   const running = Promise.resolve()
-    .then(() => handler(makeReq(request, body), res))
+    .then(() => handler(makeReq(request, body, env.BOT_TRANSACTIONAL_MAIL), res))
     .catch(() => { res.status(500).json({ error: 'Er ging iets mis.' }); })
     .finally(finish);
   context.waitUntil(running);
