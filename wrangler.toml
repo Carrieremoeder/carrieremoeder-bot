@@ -22,3 +22,8 @@ BOT_LOGIN_FIELD = "bot_inloglink"
 # Abonnement: veld met de status ("abonnee sinds …" / "gestopt per …") en herkenning van het bot-abonnement.
 BOT_STATUS_FIELD = "bot_status"
 BOT_SUBSCRIPTION_MATCH = "bot abonnement|always in control bot - abonnement"
+
+# Afgeschermde servicebinding: noodzakelijke inlogmail buiten marketing om.
+[[services]]
+binding = "BOT_TRANSACTIONAL_MAIL"
+service = "aic-transactional-mail"
