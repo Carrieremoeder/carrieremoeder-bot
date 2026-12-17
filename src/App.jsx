@@ -2,7 +2,6 @@ import { clearLocalConversation, readLocalConversation, saveLocalConversation } 
 import { readCoachReply } from "../lib/coachStream.js";
 import * as K from "./designTokens.js";
 import { useState, useEffect, useRef } from "react";
-import { supportsLocalWhisper, LocalWhisperSession } from "./localWhisper.js";
 import { tabSession, WARNING_MS } from "./browserSession.js";
 import AccountLinks from './AccountLinks.jsx';
 import EmailLogin, { readAuthReturn } from "./EmailLogin.jsx";
@@ -129,12 +128,6 @@ const QUICK_CHOICES = [
   { tint: "#ECEEE6", edge: "#C8CEBD", title: "Ik wil een gesprek voorbereiden", detail: "Bereid een gesprek met je ex voor, zodat je rustig en met regie het gesprek ingaat.", draft: "Ik wil een gesprek met mijn ex voorbereiden. Het gesprek gaat over: " }
 ];
 
-const speechOptions = { langs: ["nl-NL"], processLocally: true };
-function localSpeechEngine() {
-  return [window.SpeechRecognition, window.webkitSpeechRecognition].find(S =>
-    typeof S === "function" && "processLocally" in S.prototype && typeof S.available === "function");
-}
-
 export default function App() {
   const [rememberConversation, setRememberConversation] = useState(false);
   const [storageError, setStorageError] = useState("");
@@ -149,17 +142,6 @@ export default function App() {
   const [history, setHistory] = useState([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
-  const [speechStatus, setSpeechStatus] = useState("checking");
-  const [speaking, setSpeaking] = useState(false);
-  const [stopping, setStopping] = useState(false);
-  const [speechNotice, setSpeechNotice] = useState("");
-  const speechRef = useRef(null);
-  const speechScope = useRef(0);
-  const whisperRef = useRef(null);
-  const [whisperState, setWhisperState] = useState("idle");
-  const [waveform, setWaveform] = useState(() => Array(32).fill(0));
-  const [voiceSeconds, setVoiceSeconds] = useState(0);
-  const [azureSpeech, setAzureSpeech] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 720);
   const [chatError, setChatError] = useState("");
   const [pendingImg, setPendingImg] = useState(null);
@@ -175,124 +157,15 @@ export default function App() {
   const taRef = useRef(null);
   const fileRef = useRef(null);
 
-  function abortSpeech() {
-    whisperRef.current?.dispose(); whisperRef.current = null; setWhisperState("idle"); setWaveform(Array(32).fill(0)); setVoiceSeconds(0);
-    const r = speechRef.current;
-    speechRef.current = null;
-    setSpeaking(false); setStopping(false);
-    if (!r) return;
-    r.onresult = r.onend = r.onerror = null;
-    try { r.abort(); } catch { /* Already stopped. */ }
-  }
-
-  useEffect(() => {
-    if (!loggedIn || consentNeeded) return;
-    const scope = ++speechScope.current;
-    const S = localSpeechEngine();
-    setSpeechStatus("checking"); setSpeechNotice("");
-    const fallback = () => supportsLocalWhisper() ? "whisper" : "unsupported";
-    setAzureSpeech(false);
-    if (supportsLocalWhisper()) {
-      setSpeechStatus("whisper");
-      api("transcribe").then(data => { if (scope === speechScope.current && !whisperRef.current) setAzureSpeech(data.enabled === true); }).catch(() => {});
-    } else if (!S) setSpeechStatus(fallback());
-    else Promise.resolve().then(() => S.available(speechOptions)).then(status => {
-      if (scope === speechScope.current) setSpeechStatus(status === "available" ? status : status === "downloadable" && typeof S.install === "function" ? status : fallback());
-    }).catch(() => { if (scope === speechScope.current) setSpeechStatus(fallback()); });
-    const hide = () => { if (document.hidden) abortSpeech(); };
-    const leave = () => abortSpeech();
-    document.addEventListener("visibilitychange", hide);
-    window.addEventListener("pagehide", leave);
-    return () => { ++speechScope.current; abortSpeech(); document.removeEventListener("visibilitychange", hide); window.removeEventListener("pagehide", leave); };
-  }, [loggedIn, consentNeeded]);
-
-  async function installSpeech() {
-    const S = localSpeechEngine(), scope = speechScope.current;
-    if (!S || typeof S.install !== "function" || speechStatus !== "downloadable" || !tabSession.token()) return;
-    setSpeechStatus("installing");
-    try {
-      const installed = await S.install(speechOptions);
-      const ready = installed && await S.available(speechOptions) === "available";
-      if (scope === speechScope.current && tabSession.token()) setSpeechStatus(ready ? "available" : supportsLocalWhisper() ? "whisper" : "unsupported");
-    } catch { if (scope === speechScope.current) setSpeechStatus(supportsLocalWhisper() ? "whisper" : "unsupported"); }
-  }
-
-  function prepareWhisper(remote = false) {
-    if (whisperRef.current || loading || !tabSession.token() || document.hidden) return;
-    setSpeechNotice(""); setWhisperState("preparing");
-    try {
-      const session = new LocalWhisperSession((state, value) => {
-        if (whisperRef.current !== session || !tabSession.token() || document.hidden) return;
-        if (state === "level") { setWaveform(old => [...old.slice(1),value.level]); setVoiceSeconds(value.elapsed); return; }
-        if (state === "recording") { setWaveform(Array(32).fill(0)); setVoiceSeconds(0); }
-        if (state === "result") {
-          setWhisperState("ready"); setSpeaking(false); setStopping(false);
-          if (value) setInput(prev => prev + (prev && !/\s$/.test(prev) ? " " : "") + value);
-          else setSpeechNotice("Ik heb geen duidelijke spraak kunnen herkennen. Probeer het nog een keer.");
-        } else if (state === "error") {
-          abortSpeech();
-          setSpeechNotice(value === "microphone" ? "De microfoon kon niet worden geopend. Controleer je toestemming en probeer opnieuw." : value === "limit" ? "Opname gestopt zonder verzending. Houd de opname korter dan drie minuten." : remote ? "Azure kon de opname niet uitschrijven. Probeer opnieuw of typ je bericht." : "Lokaal inspreken lukt op dit apparaat niet. Je kunt opnieuw proberen of typen; er is geen audio verstuurd.");
-        } else {
-          setWhisperState(state);
-          if (state === "requesting" || state === "recording" || state === "processing") setSpeaking(true);
-          if (state === "processing") setStopping(true);
-          if (state === "ready") { setSpeaking(false); setStopping(false); }
-        }
-      }, remote ? async (wav, signal) => {
-        const result = await api("transcribe", { method:"POST", headers:{"Content-Type":"audio/wav"}, body:wav, signal });
-        return result.text || "";
-      } : null);
-      whisperRef.current = session;
-    } catch { abortSpeech(); setSpeechNotice("Lokaal inspreken is niet beschikbaar. Probeer te typen."); }
-  }
-
-  function startSpeech() {
-    if (speechRef.current || loading || speechStatus !== "available" || !tabSession.token() || document.hidden) return;
-    const S = localSpeechEngine();
-    if (!S) return;
-    setSpeechNotice("");
-    try {
-      const r = new S();
-      r.processLocally = true;
-      if (r.processLocally !== true) throw new Error("Local processing unavailable");
-      r.lang = "nl-NL"; r.continuous = true; r.interimResults = false; r.maxAlternatives = 1;
-      speechRef.current = r;
-      r.onresult = event => {
-        if (speechRef.current !== r || !tabSession.token() || document.hidden) return;
-        const words = [];
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          const result = event.results[i];
-          if (result.isFinal && result[0]?.transcript?.trim()) words.push(result[0].transcript.trim());
-        }
-        if (words.length) setInput(prev => prev + (prev && !/\s$/.test(prev) ? " " : "") + words.join(" "));
-      };
-      r.onend = () => {
-        if (speechRef.current !== r) return;
-        speechRef.current = null; setSpeaking(false); setStopping(false);
-      };
-      r.onerror = () => {
-        if (speechRef.current !== r) return;
-        abortSpeech(); setSpeechNotice("Inspreken is gestopt. Controleer je microfoontoegang of typ verder.");
-      };
-      setSpeaking(true); r.start();
-    } catch { abortSpeech(); setSpeechNotice("Lokale spraakherkenning is niet beschikbaar. Typ verder of gebruik je apparaattoetsenbord."); }
-  }
-
-  function stopSpeech() {
-    if (!speechRef.current || stopping) return;
-    setStopping(true);
-    try { speechRef.current.stop(); } catch { abortSpeech(); }
-  }
-
   useEffect(() => {
     if (!taRef.current) return;
     const t = taRef.current;
     t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 120) + "px";
-  }, [input, speaking]);
+  }, [input]);
 
   useEffect(() => {
     const unsubscribe = tabSession.subscribe(reason => {
-      ++speechScope.current; abortSpeech(); setSpeechNotice("");
+      
       sessionGeneration.current += 1;
       chatController.current?.abort();
       imageReader.current?.abort();
@@ -426,7 +299,7 @@ export default function App() {
 
   function newConversation() {
     if (loading) return;
-    abortSpeech(); setSpeechNotice(""); setInput("");
+    setInput("");
     closeMobileMenu();
     const id = Date.now();
     const conv = { id, title: "Nieuw gesprek", date: new Date().toLocaleDateString("nl-NL"), messages: [] };
@@ -437,13 +310,13 @@ export default function App() {
   function deleteConversation(id) {
     if (loading) return;
     if (!window.confirm("Dit gesprek nu wissen?")) return;
-    if (activeId === id) { abortSpeech(); setSpeechNotice(""); setInput(""); }
+    if (activeId === id) { setInput(""); }
     const updated = conversations.filter(c => c.id !== id);
     saveConversations(updated);
     if (activeId === id) { setActiveId(updated[0]?.id || null); setHistory(updated[0]?.messages || []); }
   }
 
-  function loadConversation(conv) { if (loading) return; if (activeId !== conv.id) { abortSpeech(); setSpeechNotice(""); setInput(""); } closeMobileMenu(); setActiveId(conv.id); setHistory(conv.messages || []); setPendingImg(null); }
+  function loadConversation(conv) { if (loading) return; if (activeId !== conv.id) { setInput(""); } closeMobileMenu(); setActiveId(conv.id); setHistory(conv.messages || []); setPendingImg(null); }
 
   function updateCurrentConversation(msgs, id, baseConversations = conversations) {
     const targetId = id || activeId;
@@ -460,7 +333,7 @@ export default function App() {
     if (!tabSession.token()) return;
     const generation = sessionGeneration.current;
     const msg = input.trim();
-    if ((!msg && !pendingImg) || loading || speechRef.current || ["requesting","recording","processing"].includes(whisperRef.current?.state)) return;
+    if ((!msg && !pendingImg) || loading) return;
 
     let currentId = activeId;
     let currentConvs = conversations;
@@ -537,7 +410,7 @@ export default function App() {
   // Privacy: het bestand wordt alleen in de browser gelezen; er gaat niets naar de server tot de gebruiker verder praat.
   function importConversation(file) {
     if (!file || loading) return;
-    abortSpeech(); setSpeechNotice("");
+    
     if (file.size > 300_000) { alert("Dit bestand is te groot. Kies een gesprek dat je uit de Bot hebt gedownload."); return; }
     const reader = new FileReader();
     const generation = sessionGeneration.current;
@@ -560,7 +433,7 @@ export default function App() {
       const id = Date.now();
       const first = restored.find(m => m.role === "user")?.content || "Eerder gesprek";
       const conv = { id, title: "Vervolg: " + first.slice(0, 35) + (first.length > 35 ? "..." : ""), date: new Date().toLocaleDateString("nl-NL"), messages: restored };
-      abortSpeech(); setInput(""); saveConversations([conv, ...conversations], id); setActiveId(id); setHistory(restored); closeMobileMenu();
+      setInput(""); saveConversations([conv, ...conversations], id); setActiveId(id); setHistory(restored); closeMobileMenu();
     };
     reader.readAsText(file, "utf-8");
   }
@@ -709,7 +582,7 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
                 <h2 style={g.emptyH}>Wat houdt je nu bezig?</h2>
                 <p style={g.emptyP}>Kies waar je mee aan de slag wilt, of typ direct je situatie in het tekstvak.</p>
                 <div className="quick-choices" style={g.quickBtns}>{QUICK_CHOICES.map(q => (
-                  <button type="button" className="quick-card" key={q.title} style={{ ...g.quickBtn, background: q.tint, border: `1px solid ${q.edge}`, borderLeft: `4px solid ${q.edge}` }} onClick={() => { abortSpeech(); setSpeechNotice(""); setInput(q.draft); setTimeout(() => { const t = taRef.current; if (t) { t.focus(); t.setSelectionRange(q.draft.length, q.draft.length); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 120) + "px"; } }, 0); }}>
+                  <button type="button" className="quick-card" key={q.title} style={{ ...g.quickBtn, background: q.tint, border: `1px solid ${q.edge}`, borderLeft: `4px solid ${q.edge}` }} onClick={() => { setInput(q.draft); setTimeout(() => { const t = taRef.current; if (t) { t.focus(); t.setSelectionRange(q.draft.length, q.draft.length); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 120) + "px"; } }, 0); }}>
                     <span style={g.quickTitle}>{q.title}</span>
                     <span style={g.quickDetail}>{q.detail}</span>
                   </button>
@@ -728,27 +601,12 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
                 onChange={e => { setInput(e.target.value); if (taRef.current) { taRef.current.style.height = "auto"; taRef.current.style.height = Math.min(taRef.current.scrollHeight, 120) + "px"; } }}
                 enterKeyHint="enter"
                 placeholder="Plak hier het bericht van je ex, of beschrijf de situatie..." rows={1} />
-              {whisperState === "recording" && <div style={{marginTop:10,padding:12,background:K.kleur.vlakAccent,border:`1px solid ${K.kleur.randVeld}`,borderRadius:12}}>
-                <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",fontSize:12,color:K.kleur.accent}}><span><span style={{color:K.kleur.gevaar}}>●</span> Opname actief</span><span style={{fontVariantNumeric:"tabular-nums"}}>{Math.floor(voiceSeconds/60)}:{String(voiceSeconds%60).padStart(2,"0")}</span></div>
-                <div aria-label="Geluidsniveau van microfoon" style={{display:"flex",alignItems:"center",gap:3,height:42,margin:"6px 0"}}>{waveform.map((level,i)=><span key={i} style={{flex:1,minWidth:1,height:3+level*35,borderRadius:3,background:K.kleur.accent,transition:"height 70ms linear",opacity:.45+i/64}} />)}</div>
-                <div style={{display:"flex",justifyContent:"space-between",gap:8,flexWrap:"wrap"}}><button type="button" style={g.attachBtn(false)} onClick={abortSpeech}>Annuleren</button><button type="button" style={g.sendBtn(false)} onClick={() => whisperRef.current?.stop()}>■ Stop en schrijf uit</button></div>
-              </div>}
               <div style={{ ...g.inputRow, flexWrap: "wrap", justifyContent: "space-between" }}>
-                {speechStatus === "available" && <button type="button" aria-pressed={speaking} style={g.attachBtn(speaking)} onClick={speaking ? stopSpeech : startSpeech} disabled={loading || stopping}>{stopping ? "Afronden…" : speaking ? "Stop inspreken" : "🎙 Inspreken"}</button>}
-                {speechStatus === "downloadable" && <button type="button" style={g.attachBtn(false)} onClick={installSpeech} disabled={loading}>Inspreken instellen</button>}
-                {speechStatus === "installing" && <span role="status" style={{ fontSize: "12px", color: C.muted }}>Lokaal taalpakket installeren…</span>}
-                {speechStatus === "whisper" && <>
-                  {whisperState === "idle" && <button type="button" style={g.attachBtn(false)} onClick={() => prepareWhisper(azureSpeech)} disabled={loading}>{azureSpeech ? "🎙 Inspreken via Azure voorbereiden" : "🎙 Inspreken instellen"}</button>}
-                  {whisperState === "ready" && <button type="button" style={g.attachBtn(false)} onClick={() => whisperRef.current?.start()} disabled={loading}>🎙 Inspreken</button>}
-                  {["preparing","requesting","processing"].includes(whisperState) && <button type="button" style={g.attachBtn(false)} onClick={abortSpeech}>Annuleren</button>}
-                </>}
+                <button type="button" style={g.attachBtn(false)} onClick={() => taRef.current?.focus()} disabled={loading} aria-describedby="dictation-hint">🎙 Inspreken via toetsenbord</button>
                 {history.length > 0 && <button type="button" style={g.attachBtn(false)} onClick={downloadConversation} disabled={loading} title="Sla dit gesprek op als bestand op je eigen apparaat">↓ Gesprek downloaden</button>}
-                <button type="button" aria-label="Bericht versturen" style={g.sendBtn(loading || speaking || (!input.trim() && !pendingImg))} onClick={send} disabled={loading || speaking || (!input.trim() && !pendingImg)}>Versturen →</button>
+                <button type="button" aria-label="Bericht versturen" style={g.sendBtn(loading || (!input.trim() && !pendingImg))} onClick={send} disabled={loading || (!input.trim() && !pendingImg)}>Versturen →</button>
               </div>
-              {speechStatus === "whisper" && whisperState !== "idle" && whisperState !== "ready" && <p role="status" style={{ fontSize: "12px", color: C.muted, margin: "8px 0 0" }}>{({preparing:azureSpeech ? "Inspreken voorbereiden…" : "Spraakmodel lokaal voorbereiden… Dit kan even duren.",requesting:"Geef de browser toestemming voor je microfoon.",recording:"Je kunt nu spreken (maximaal 3 minuten per opname).",processing:whisperRef.current?.transcribe ? "Je opname wordt door Azure uitgeschreven…" : "Je opname wordt op je apparaat uitgeschreven…"})[whisperState]}</p>}
-              {speechStatus !== "whisper" && speaking && <p role="status" style={{ fontSize: "12px", color: C.muted, margin: "8px 0 0" }}>{stopping ? "Inspreken afronden…" : "Microfoon actief. Je tekst wordt niet automatisch verstuurd."}</p>}
-              {speechNotice && <p role="status" style={{ fontSize: "12px", color: C.muted, margin: "8px 0 0" }}>{speechNotice}</p>}
-              {speechStatus !== "checking" && <p style={{ fontSize: "11px", color: C.muted, lineHeight: 1.5, margin: "8px 0 0" }}>{speechStatus === "whisper" ? (azureSpeech ? "Inspreken via Azure is optioneel. Alleen na Stop en schrijf uit wordt je opname beveiligd naar Microsoft Azure Speech in de EU gestuurd; de opname en transcriptie worden daar niet bewaard na het antwoord. Spreek alleen zelf in, laat herkenbare details weg en controleer de tekst vóór Versturen." : "Lokaal inspreken (proefversie): bij de eerste keer download je ongeveer 64 MB aan spraaksoftware. Spreek alleen zelf in, laat herkenbare details weg en controleer de tekst. Er wordt geen audio verstuurd. De tekst gaat pas naar de bot als je op Versturen klikt.") : speechStatus !== "unsupported" ? "Spreek alleen zelf in en laat namen en herkenbare details weg. De bot zet je stem op je apparaat om in tekst; hij ontvangt geen audio. Lees je tekst na voordat je verstuurt. Zo nodig downloadt je browser een Nederlands taalpakket." : "Wil je inspreken? De ingebouwde microfoon is hier niet beschikbaar. Je kunt eventueel de microfoon van je eigen toetsenbord gebruiken. Controleer eerst of die lokaal verwerkt; dit hangt af van je apparaat en instellingen. Laat namen en herkenbare details weg."}</p>}
+              <p id="dictation-hint" style={{ fontSize: "11px", color: C.muted, lineHeight: 1.5, margin: "8px 0 0" }}>Tik op het tekstvak en gebruik het microfoontje van je eigen toetsenbord. Zorg dat je dicteerfunctie lokaal werkt; dit hangt af van je apparaat en instellingen. Controleer de tekst vóór je op Versturen klikt. De Bot ontvangt alleen de tekst, geen audio.</p>
               <div className="composer-hints" style={{ display: "flex", justifyContent: "space-between", gap: "18px", marginTop: "10px", lineHeight: 1.6 }}>
                 <span className="keyboard-hint" style={{ fontSize: "10px", color: C.muted }}>Enter voor een nieuwe regel</span>
                 <span style={{ fontSize: "10px", color: C.muted }}>AI-coach, geen mens · Maak namen en andere herkenbare details onleesbaar vóór je iets deelt</span>
