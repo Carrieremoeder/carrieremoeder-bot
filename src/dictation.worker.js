@@ -1,7 +1,7 @@
 import { pipeline, env } from '@huggingface/transformers';
 
-const base = '/dictation-v1/';
-const modelPath = base + 'Xenova/whisper-tiny/';
+const base = '/dictation-v2/';
+const modelPath = base + 'Xenova/whisper-base/';
 const decoder = modelPath + 'onnx/decoder_model_merged_quantized.onnx';
 const permitted = new Set([
   ...['config.json','generation_config.json','preprocessor_config.json','tokenizer.json','tokenizer_config.json','onnx/encoder_model_quantized.onnx'].map(x=>modelPath+x),
@@ -20,7 +20,7 @@ self.fetch = async (input, init={}) => {
   const method = init.method || input?.method || 'GET';
   if(url.origin!==self.location.origin || url.search || url.hash || method.toUpperCase()!=='GET' || init.body) throw new Error('Unapproved dictation request');
   if (url.pathname === decoder) {
-    const parts = [0,1].map(i=>decoder+'.part'+i);
+    const parts = [0,1,2].map(i=>decoder+'.part'+i);
     const stream = new ReadableStream({
       async start(controller) {
         try {
@@ -34,7 +34,7 @@ self.fetch = async (input, init={}) => {
         } catch(e) { controller.error(e); }
       }
     });
-    return new Response(stream,{headers:{'Content-Type':'application/octet-stream','Content-Length':'30727765'}});
+    return new Response(stream,{headers:{'Content-Type':'application/octet-stream','Content-Length':'53707539'}});
   }
   if(!permitted.has(url.pathname)) return new Response(null,{status:404});
   return fetchStatic(url.pathname);
@@ -53,7 +53,7 @@ self.onmessage = async ({data}) => {
   if(data?.type==='prepare') {
     busy=true;
     try {
-      pipe=await pipeline('automatic-speech-recognition','Xenova/whisper-tiny',{device:'wasm',dtype:'q8',local_files_only:true,progress_callback:p=>{
+      pipe=await pipeline('automatic-speech-recognition','Xenova/whisper-base',{device:'wasm',dtype:'q8',local_files_only:true,progress_callback:p=>{
         if(p.status==='progress' && Number.isFinite(p.progress)) self.postMessage({type:'progress',percent:Math.round(p.progress)});
       }});
       self.postMessage({type:'ready'});
@@ -72,3 +72,4 @@ self.onmessage = async ({data}) => {
     finally {samples.fill(0);executing=false;busy=false;}
   }
 };
+
