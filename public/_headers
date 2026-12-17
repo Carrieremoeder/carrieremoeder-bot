@@ -1,6 +1,6 @@
 /assets/dictation.worker-*
   Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval' blob:; connect-src 'self'; worker-src 'none'
   Referrer-Policy: no-referrer
-/dictation-v1/*
+/dictation-v2/*
   Cache-Control: public, max-age=31536000, immutable
   X-Content-Type-Options: nosniff
