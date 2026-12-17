@@ -92,6 +92,23 @@ function BrandHeader({ loggedIn = false, loading = false, sidebarOpen, onMenu, o
 const PRIVACY_URL = "https://www.meestermasha.nl/privacybeleid";
 const TERMS_URL = "https://www.meestermasha.nl/gebruiksvoorwaarden-bot";
 
+function VoiceBar({session,cancel,stop}) {
+  const [frame,setFrame]=useState({levels:[],seconds:0});
+  useEffect(()=>{
+    const tick=()=>{const r=session.current;if(r?.state==='recording')setFrame({levels:r.levels?.slice()||[],seconds:Math.floor((performance.now()-r.started)/1000)||0});};
+    tick();const id=setInterval(tick,90);return ()=>clearInterval(id);
+  },[session]);
+  const button={border:0,borderRadius:24,minWidth:44,height:44,cursor:'pointer',fontSize:18};
+  return <div style={{display:'flex',alignItems:'center',gap:8,background:'#f7f1eb',borderRadius:32,padding:6,color:'#41291f'}}>
+    <button type="button" aria-label="Opname annuleren" onClick={cancel} style={{...button,background:'white',color:'inherit'}}>×</button>
+    <svg aria-hidden="true" viewBox="0 0 192 44" preserveAspectRatio="none" style={{flex:1,minWidth:0,height:44}}>
+      {Array.from({length:48},(_,i)=>{const h=2+40*(frame.levels[i+frame.levels.length-48]||0);return <rect key={i} x={i*4} y={22-h/2} width="2.6" height={h} rx="1.3" fill="currentColor"/>;})}
+    </svg>
+    <span style={{fontVariantNumeric:'tabular-nums',fontSize:13}}>{Math.floor(frame.seconds/60)}:{String(frame.seconds%60).padStart(2,'0')}</span>
+    <button type="button" aria-label="Stop en schrijf uit" onClick={stop} style={{...button,background:'#492e26',color:'white',fontSize:14,padding:'0 14px'}}>■ Stop</button>
+  </div>;
+}
+
 function CrisisNote({ style }) {
   return <p style={{ fontSize: "12px", lineHeight: 1.6, color: K.kleur.tekstZacht, margin: 0, ...style }}>
     <strong>In nood?</strong> Bij acuut gevaar: bel <a href="tel:112">112</a>. Huiselijk geweld of kindermishandeling: Veilig Thuis <a href="tel:08002000">0800-2000</a> (gratis, dag en nacht). Denk je aan zelfdoding: <a href="tel:113">113</a> of <a href="tel:08000113">0800-0113</a>. De Bot is geen hulpdienst.
@@ -713,7 +730,8 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
               </div>}
               {lightMode && <p role="status" style={{ fontSize: "12px", color: K.kleur.tekstZacht, lineHeight: 1.5, margin: "0 0 8px" }}>Je hebt vandaag je berichten met de uitgebreide coach gebruikt. De coach helpt je verder in een lichtere versie. Morgen staat de uitgebreide coach weer voor je klaar.</p>}
               {chatError && <p role="alert" style={g.err}>{chatError} Je bericht staat nog klaar om opnieuw te versturen.</p>}
-              <textarea aria-label="Jouw bericht" ref={taRef} style={{ ...g.chatTa, ...(history.length === 0 ? { minHeight: "110px" } : {}) }} value={input}
+              {whisperState === "recording" && <VoiceBar session={whisperRef} cancel={abortSpeech} stop={()=>whisperRef.current?.stop()}/>}
+              <textarea hidden={whisperState==="recording"} aria-label="Jouw bericht" ref={taRef} style={{ ...g.chatTa, ...(history.length === 0 ? { minHeight: "110px" } : {}) }} value={input}
                 onChange={e => { setInput(e.target.value); if (taRef.current) { taRef.current.style.height = "auto"; taRef.current.style.height = Math.min(taRef.current.scrollHeight, 120) + "px"; } }}
                 enterKeyHint="enter"
                 placeholder="Plak hier het bericht van je ex, of beschrijf de situatie..." rows={1} />
@@ -724,13 +742,12 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
                 {speechStatus === "whisper" && <>
                   {whisperState === "idle" && <button type="button" style={g.attachBtn(false)} onClick={prepareWhisper} disabled={loading}>🎙 Inspreken</button>}
                   {whisperState === "ready" && <button type="button" style={g.attachBtn(false)} onClick={() => { setSpeechNotice(""); whisperRef.current?.start(); }} disabled={loading}>🎙 Inspreken</button>}
-                  {whisperState === "recording" && <button type="button" style={g.attachBtn(true)} onClick={() => whisperRef.current?.stop()}>Stop en schrijf uit</button>}
-                  {["preparing","requesting","recording","processing"].includes(whisperState) && <button type="button" style={g.attachBtn(false)} onClick={abortSpeech}>Annuleren</button>}
+                  {["preparing","requesting","processing"].includes(whisperState) && <button type="button" style={g.attachBtn(false)} onClick={abortSpeech}>Annuleren</button>}
                 </>}
-                {history.length > 0 && <button type="button" style={g.attachBtn(false)} onClick={downloadConversation} disabled={loading} title="Sla dit gesprek op als bestand op je eigen apparaat">↓ Gesprek downloaden</button>}
-                <button type="button" aria-label="Bericht versturen" style={g.sendBtn(loading || speaking || (!input.trim() && !pendingImg))} onClick={send} disabled={loading || speaking || (!input.trim() && !pendingImg)}>Versturen →</button>
+                {!speaking && history.length > 0 && <button type="button" style={g.attachBtn(false)} onClick={downloadConversation} disabled={loading} title="Sla dit gesprek op als bestand op je eigen apparaat">↓ Gesprek downloaden</button>}
+                <button type="button" aria-label="Bericht versturen" style={g.sendBtn(loading || speaking || (!input.trim() && !pendingImg))} onClick={send} disabled={loading || speaking || (!input.trim() && !pendingImg)}>↑ Versturen</button>
               </div>
-              {speechStatus === "whisper" && whisperState !== "idle" && whisperState !== "ready" && <p role="status" style={{ fontSize: "12px", color: C.muted, margin: "8px 0 0" }}>{({preparing:"Je microfoon staat uit. De Bot laadt de spraaksoftware op je toestel. Daarna verschijnt je tekst hier.",requesting:"Geef de browser toestemming voor je microfoon.",recording:"Je kunt nu spreken (maximaal 3 minuten per opname).",processing:"Je opname wordt op je apparaat uitgeschreven…"})[whisperState]}</p>}
+              {speechStatus === "whisper" && whisperState !== "idle" && whisperState !== "ready" && <p role="status" style={{ fontSize: "12px", color: C.muted, margin: "8px 0 0" }}>{({preparing:"Je microfoon staat uit. De Bot laadt de spraaksoftware op je toestel. Daarna verschijnt je tekst hier.",requesting:"Geef de browser toestemming voor je microfoon.",recording:"Je kunt nu spreken. Tik op Stop en controleer je tekst voor je hem verstuurt. Maximaal 3 minuten.",processing:"Je opname wordt op je apparaat uitgeschreven…"})[whisperState]}</p>}
               {speechStatus !== "whisper" && speaking && <p role="status" style={{ fontSize: "12px", color: C.muted, margin: "8px 0 0" }}>{stopping ? "Inspreken afronden…" : "Microfoon actief. Je tekst wordt niet automatisch verstuurd."}</p>}
               {speechNotice && <p role="status" style={{ fontSize: "12px", color: C.muted, margin: "8px 0 0" }}>{speechNotice}</p>}
               {speechStatus !== "checking" && <p style={{ fontSize: "11px", color: C.muted, lineHeight: 1.5, margin: "8px 0 0" }}>{speechStatus === "whisper" ? "Lokaal inspreken (proefversie): tik op Inspreken en wacht tot je ‘Je kunt nu spreken’ ziet. Bij de eerste keer download je ongeveer 64 MB aan spraaksoftware. Spreek alleen zelf in, laat herkenbare details weg en controleer de tekst. Er wordt geen audio verstuurd. De tekst gaat pas naar de bot als je op Versturen klikt." : speechStatus !== "unsupported" ? "Spreek alleen zelf in en laat namen en herkenbare details weg. De bot zet je stem op je apparaat om in tekst; hij ontvangt geen audio. Lees je tekst na voordat je verstuurt. Zo nodig downloadt je browser een Nederlands taalpakket." : "Wil je inspreken? De ingebouwde microfoon is hier niet beschikbaar. Je kunt eventueel de microfoon van je eigen toetsenbord gebruiken. Controleer eerst of die lokaal verwerkt; dit hangt af van je apparaat en instellingen. Laat namen en herkenbare details weg."}</p>}

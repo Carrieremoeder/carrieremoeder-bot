@@ -38,7 +38,7 @@ export class LocalWhisperSession {
       }
       if(this.closed)return;
       this.samples=new Float32Array(MAX_SECONDS*16000);
-      this.length=0;this.carry=0;this.sum=0;this.count=0;
+      this.levels=[];this.started=performance.now();this.length=0;this.carry=0;this.sum=0;this.count=0;
       const source=ctx.createMediaStreamSource(stream), processor=ctx.createScriptProcessor(4096,1,1);
       const muted=ctx.createGain();muted.gain.value=0;
       this.source=source;this.processor=processor;this.muted=muted;
@@ -48,6 +48,10 @@ export class LocalWhisperSession {
         if(this.closed||this.state!=='recording')return;
         clearTimeout(this.frameTimer);
         const data=e.inputBuffer.getChannelData(0);
+        let power=0;
+        for(const v of data)power+=v*v;
+        this.levels.push(Math.min(1,Math.sqrt(Math.sqrt(power/data.length)*4)));
+        if(this.levels.length>48)this.levels.shift();
         for(let i=0;i<data.length&&this.length<this.samples.length;i++){
           this.sum+=data[i];this.count++;this.carry+=ratio;
           if(this.carry>=1){this.samples[this.length++]=this.sum/this.count;this.sum=0;this.count=0;this.carry-=1;}

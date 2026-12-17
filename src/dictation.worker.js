@@ -65,8 +65,14 @@ self.onmessage = async ({data}) => {
       if(samples.length<1600 || samples.length>16000*180) throw new Error('Invalid recording length');
       executing=true;
       let energy=0; for(let i=0;i<samples.length;i++)energy+=samples[i]*samples[i];
-      if(Math.sqrt(energy/samples.length)<0.002) {self.postMessage({type:'result',text:''});return;}
-      const result=await pipe(samples,{language:'nl',task:'transcribe',chunk_length_s:25,stride_length_s:4,return_timestamps:false,do_sample:false,no_repeat_ngram_size:3,max_new_tokens:Math.min(180,Math.max(32,Math.ceil(samples.length/16000*8)))});
+      const rms=Math.sqrt(energy/samples.length);
+      if(rms<0.002) {self.postMessage({type:'result',text:''});return;}
+      // Lift quiet speech without clipping loud consonants.
+      let peak=0;
+      for(const v of samples)peak=Math.max(peak,Math.abs(v));
+      const gain=Math.max(1,Math.min(8,0.95/peak,0.085/rms));
+      if(gain>1)for(let i=0;i<samples.length;i++)samples[i]*=gain;
+      const result=await pipe(samples,{language:'nl',task:'transcribe',chunk_length_s:25,stride_length_s:4,return_timestamps:false,do_sample:false,max_new_tokens:280});
       self.postMessage({type:'result',text:typeof result.text==='string'?result.text.trim():''});
     } catch {self.postMessage({type:'error',stage:'transcribe'});}
     finally {samples.fill(0);executing=false;busy=false;}
