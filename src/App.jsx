@@ -231,6 +231,7 @@ export default function App() {
         }
       });
       whisperRef.current = session;
+      session.start();
     } catch { abortSpeech(); setSpeechNotice("Lokaal inspreken is niet beschikbaar. Probeer te typen."); }
   }
 
@@ -721,18 +722,18 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
                 {speechStatus === "downloadable" && <button type="button" style={g.attachBtn(false)} onClick={installSpeech} disabled={loading}>Inspreken instellen</button>}
                 {speechStatus === "installing" && <span role="status" style={{ fontSize: "12px", color: C.muted }}>Lokaal taalpakket installeren…</span>}
                 {speechStatus === "whisper" && <>
-                  {whisperState === "idle" && <button type="button" style={g.attachBtn(false)} onClick={prepareWhisper} disabled={loading}>🎙 Inspreken instellen</button>}
-                  {whisperState === "ready" && <button type="button" style={g.attachBtn(false)} onClick={() => whisperRef.current?.start()} disabled={loading}>🎙 Inspreken</button>}
+                  {whisperState === "idle" && <button type="button" style={g.attachBtn(false)} onClick={prepareWhisper} disabled={loading}>🎙 Inspreken</button>}
+                  {whisperState === "ready" && <button type="button" style={g.attachBtn(false)} onClick={() => { setSpeechNotice(""); whisperRef.current?.start(); }} disabled={loading}>🎙 Inspreken</button>}
                   {whisperState === "recording" && <button type="button" style={g.attachBtn(true)} onClick={() => whisperRef.current?.stop()}>Stop en schrijf uit</button>}
                   {["preparing","requesting","recording","processing"].includes(whisperState) && <button type="button" style={g.attachBtn(false)} onClick={abortSpeech}>Annuleren</button>}
                 </>}
                 {history.length > 0 && <button type="button" style={g.attachBtn(false)} onClick={downloadConversation} disabled={loading} title="Sla dit gesprek op als bestand op je eigen apparaat">↓ Gesprek downloaden</button>}
                 <button type="button" aria-label="Bericht versturen" style={g.sendBtn(loading || speaking || (!input.trim() && !pendingImg))} onClick={send} disabled={loading || speaking || (!input.trim() && !pendingImg)}>Versturen →</button>
               </div>
-              {speechStatus === "whisper" && whisperState !== "idle" && whisperState !== "ready" && <p role="status" style={{ fontSize: "12px", color: C.muted, margin: "8px 0 0" }}>{({preparing:"Spraakmodel lokaal voorbereiden… Dit kan even duren.",requesting:"Geef de browser toestemming voor je microfoon.",recording:"Je kunt nu spreken (maximaal 3 minuten per opname).",processing:"Je opname wordt op je apparaat uitgeschreven…"})[whisperState]}</p>}
+              {speechStatus === "whisper" && whisperState !== "idle" && whisperState !== "ready" && <p role="status" style={{ fontSize: "12px", color: C.muted, margin: "8px 0 0" }}>{({preparing:"Je microfoon staat uit. De Bot laadt de spraaksoftware op je toestel. Daarna verschijnt je tekst hier.",requesting:"Geef de browser toestemming voor je microfoon.",recording:"Je kunt nu spreken (maximaal 3 minuten per opname).",processing:"Je opname wordt op je apparaat uitgeschreven…"})[whisperState]}</p>}
               {speechStatus !== "whisper" && speaking && <p role="status" style={{ fontSize: "12px", color: C.muted, margin: "8px 0 0" }}>{stopping ? "Inspreken afronden…" : "Microfoon actief. Je tekst wordt niet automatisch verstuurd."}</p>}
               {speechNotice && <p role="status" style={{ fontSize: "12px", color: C.muted, margin: "8px 0 0" }}>{speechNotice}</p>}
-              {speechStatus !== "checking" && <p style={{ fontSize: "11px", color: C.muted, lineHeight: 1.5, margin: "8px 0 0" }}>{speechStatus === "whisper" ? "Lokaal inspreken (proefversie): bij de eerste keer download je ongeveer 64 MB aan spraaksoftware. Spreek alleen zelf in, laat herkenbare details weg en controleer de tekst. Er wordt geen audio verstuurd. De tekst gaat pas naar de bot als je op Versturen klikt." : speechStatus !== "unsupported" ? "Spreek alleen zelf in en laat namen en herkenbare details weg. De bot zet je stem op je apparaat om in tekst; hij ontvangt geen audio. Lees je tekst na voordat je verstuurt. Zo nodig downloadt je browser een Nederlands taalpakket." : "Wil je inspreken? De ingebouwde microfoon is hier niet beschikbaar. Je kunt eventueel de microfoon van je eigen toetsenbord gebruiken. Controleer eerst of die lokaal verwerkt; dit hangt af van je apparaat en instellingen. Laat namen en herkenbare details weg."}</p>}
+              {speechStatus !== "checking" && <p style={{ fontSize: "11px", color: C.muted, lineHeight: 1.5, margin: "8px 0 0" }}>{speechStatus === "whisper" ? "Lokaal inspreken (proefversie): tik op Inspreken en wacht tot je ‘Je kunt nu spreken’ ziet. Bij de eerste keer download je ongeveer 64 MB aan spraaksoftware. Spreek alleen zelf in, laat herkenbare details weg en controleer de tekst. Er wordt geen audio verstuurd. De tekst gaat pas naar de bot als je op Versturen klikt." : speechStatus !== "unsupported" ? "Spreek alleen zelf in en laat namen en herkenbare details weg. De bot zet je stem op je apparaat om in tekst; hij ontvangt geen audio. Lees je tekst na voordat je verstuurt. Zo nodig downloadt je browser een Nederlands taalpakket." : "Wil je inspreken? De ingebouwde microfoon is hier niet beschikbaar. Je kunt eventueel de microfoon van je eigen toetsenbord gebruiken. Controleer eerst of die lokaal verwerkt; dit hangt af van je apparaat en instellingen. Laat namen en herkenbare details weg."}</p>}
               <div className="composer-hints" style={{ display: "flex", justifyContent: "space-between", gap: "18px", marginTop: "10px", lineHeight: 1.6 }}>
                 <span className="keyboard-hint" style={{ fontSize: "10px", color: C.muted }}>Enter voor een nieuwe regel</span>
                 <span style={{ fontSize: "10px", color: C.muted }}>AI-coach, geen mens · Maak namen en andere herkenbare details onleesbaar vóór je iets deelt</span>
