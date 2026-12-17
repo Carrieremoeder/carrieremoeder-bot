@@ -7,6 +7,8 @@ import opzeggen from '../../api/opzeggen.js';
 import opzegCheck from '../../api/opzeg-check.js';
 import herroepen from '../../api/herroepen.js';
 
+import { transcribe } from '../../api/transcribe.js';
+
 const routes = { chat, session, sync, opzeggen, 'opzeg-check': opzegCheck, herroepen };
 
 function makeReq(request, body, transactionalMail) {
@@ -69,6 +71,7 @@ export async function onRequest(context) {
   for (const [key, value] of Object.entries(env)) if (typeof value === 'string') process.env[key] = value;
 
   const name = Array.isArray(params.route) ? params.route.join('/') : String(params.route || '');
+  if (name === 'transcribe') return transcribe(request, env);
   const handler = routes[name];
   if (!handler) return new Response(JSON.stringify({ error: 'Niet gevonden' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
 

@@ -1,11 +1,12 @@
-// All microphone data is held in memory; no MediaRecorder blobs, uploads or storage.
+// Local by default. An explicitly enabled remote transcriber only receives audio after Stop.
 export function supportsLocalWhisper() {
   return Boolean(window.isSecureContext && navigator.mediaDevices?.getUserMedia && (window.AudioContext||window.webkitAudioContext) && window.Worker && window.WebAssembly);
 }
 const MAX_SECONDS=180;
 export class LocalWhisperSession {
-  constructor(callback) {
-    this.callback=callback;this.closed=false;this.state='preparing';
+  constructor(callback, transcribe = null) {
+    this.callback=callback;this.closed=false;this.state='preparing';this.transcribe=transcribe;
+    if(transcribe){queueMicrotask(()=>{if(!this.closed){this.state='ready';this.emit('ready');}});return;}
     this.worker=new Worker(new URL('./dictation.worker.js',import.meta.url),{type:'module'});
     this.worker.onmessage=({data})=>{
       if(this.closed)return;
@@ -43,24 +44,36 @@ export class LocalWhisperSession {
       processor.onaudioprocess=e=>{
         if(this.closed||this.state!=='recording')return;
         const data=e.inputBuffer.getChannelData(0);
+        let power=0;
+        for(const sample of data)power+=sample*sample;
+        const level=Math.min(1,Math.sqrt(Math.sqrt(power/data.length))*2.2);
         for(let i=0;i<data.length&&this.length<this.samples.length;i++){
           this.sum+=data[i];this.count++;this.carry+=ratio;
           if(this.carry>=1){this.samples[this.length++]=this.sum/this.count;this.sum=0;this.count=0;this.carry-=1;}
         }
-        if(this.length>=this.samples.length)this.stop();
+        this.emit('level',{level,elapsed:Math.floor(this.length/16000)});
+        if(this.length>=this.samples.length)this.limit();
       };
       this.state='recording';this.emit('recording');
       source.connect(processor);processor.connect(muted);muted.connect(ctx.destination);
-      this.timer=setTimeout(()=>this.stop(),MAX_SECONDS*1000);
-      stream.getAudioTracks().forEach(t=>{t.onended=()=>{if(this.state==='recording')this.stop();};});
+      this.timer=setTimeout(()=>this.limit(),MAX_SECONDS*1000);
+      stream.getAudioTracks().forEach(t=>{t.onended=()=>{if(this.state==='recording')this.limit();};});
     }catch{if(!this.closed)this.fail('microphone');}
   }
-  stop(){
+  limit(){if(this.transcribe)this.fail('limit');else this.stop();}
+  async stop(){
     if(this.closed||this.state!=='recording')return;
     this.state='processing';this.releaseMic();
     const samples=this.samples.slice(0,this.length);this.samples.fill(0);this.samples=null;
     this.emit('processing');
-    this.worker.postMessage({type:'transcribe',samples},[samples.buffer]);
+    if(!this.transcribe){this.worker.postMessage({type:'transcribe',samples},[samples.buffer]);return;}
+    this.controller=new AbortController();
+    const wav=pcmWav(samples);samples.fill(0);
+    try{
+      const text=await this.transcribe(wav,this.controller.signal);
+      if(!this.closed){this.state='ready';this.emit('result',text);}
+    }catch{if(!this.closed)this.fail('transcription');}
+    finally{wav.fill(0);this.controller=null;}
   }
   releaseMic(){
     clearTimeout(this.timer);
@@ -76,6 +89,18 @@ export class LocalWhisperSession {
     if(this.closed)return;
     this.closed=true;this.releaseMic();
     this.samples?.fill(0);this.samples=null;
-    this.worker.terminate();this.worker=null;
+    this.controller?.abort();this.worker?.terminate();this.worker=null;
   }
+}
+
+// Fixed-format 16 kHz, mono, signed PCM WAV; no metadata.
+export function pcmWav(samples){
+  const out=new Uint8Array(44+samples.length*2), dv=new DataView(out.buffer);
+  const tag=(i,s)=>{for(let j=0;j<s.length;j++)out[i+j]=s.charCodeAt(j);};
+  tag(0,'RIFF');dv.setUint32(4,out.length-8,true);tag(8,'WAVE');tag(12,'fmt ');
+  dv.setUint32(16,16,true);dv.setUint16(20,1,true);dv.setUint16(22,1,true);
+  dv.setUint32(24,16000,true);dv.setUint32(28,32000,true);dv.setUint16(32,2,true);dv.setUint16(34,16,true);
+  tag(36,'data');dv.setUint32(40,samples.length*2,true);
+  for(let i=0;i<samples.length;i++){const x=Math.max(-1,Math.min(1,samples[i]));dv.setInt16(44+i*2,x<0?x*32768:x*32767,true);}
+  return out;
 }
