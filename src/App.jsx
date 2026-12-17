@@ -601,12 +601,11 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
                 onChange={e => { setInput(e.target.value); if (taRef.current) { taRef.current.style.height = "auto"; taRef.current.style.height = Math.min(taRef.current.scrollHeight, 120) + "px"; } }}
                 enterKeyHint="enter"
                 placeholder="Plak hier het bericht van je ex, of beschrijf de situatie..." rows={1} />
-              <div style={{ ...g.inputRow, flexWrap: "wrap", justifyContent: "space-between" }}>
-                <button type="button" style={g.attachBtn(false)} onClick={() => taRef.current?.focus()} disabled={loading} aria-describedby="dictation-hint">🎙 Inspreken via toetsenbord</button>
+              <div style={{ ...g.inputRow, flexWrap: "wrap", justifyContent: history.length > 0 ? "space-between" : "flex-end" }}>
                 {history.length > 0 && <button type="button" style={g.attachBtn(false)} onClick={downloadConversation} disabled={loading} title="Sla dit gesprek op als bestand op je eigen apparaat">↓ Gesprek downloaden</button>}
                 <button type="button" aria-label="Bericht versturen" style={g.sendBtn(loading || (!input.trim() && !pendingImg))} onClick={send} disabled={loading || (!input.trim() && !pendingImg)}>Versturen →</button>
               </div>
-              <p id="dictation-hint" style={{ fontSize: "11px", color: C.muted, lineHeight: 1.5, margin: "8px 0 0" }}>Tik op het tekstvak en gebruik het microfoontje van je eigen toetsenbord. Zorg dat je dicteerfunctie lokaal werkt; dit hangt af van je apparaat en instellingen. Controleer de tekst vóór je op Versturen klikt. De Bot ontvangt alleen de tekst, geen audio.</p>
+              <p id="dictation-hint" style={{ fontSize: "11px", color: C.muted, lineHeight: 1.5, margin: "8px 0 0" }}>Wil je inspreken? Gebruik het microfoontje van je eigen toetsenbord, als dit lokaal werkt. Controleer de tekst vóór versturen. De Bot ontvangt geen audio.</p>
               <div className="composer-hints" style={{ display: "flex", justifyContent: "space-between", gap: "18px", marginTop: "10px", lineHeight: 1.6 }}>
                 <span className="keyboard-hint" style={{ fontSize: "10px", color: C.muted }}>Enter voor een nieuwe regel</span>
                 <span style={{ fontSize: "10px", color: C.muted }}>AI-coach, geen mens · Maak namen en andere herkenbare details onleesbaar vóór je iets deelt</span>
