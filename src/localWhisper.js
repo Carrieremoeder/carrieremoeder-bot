@@ -5,17 +5,18 @@ export function supportsLocalWhisper() {
 const MAX_SECONDS=180;
 export class LocalWhisperSession {
   constructor(callback) {
-    this.callback=callback;this.closed=false;this.state='preparing';
+    this.callback=callback;this.closed=false;this.state='ready';this.loaded=false;
     this.worker=new Worker(new URL('./dictation.worker.js',import.meta.url),{type:'module'});
     this.worker.onmessage=({data})=>{
       if(this.closed)return;
-      if(data.type==='ready'){this.state='ready';this.emit('ready');}
+      if(data.type==='ready'){this.loaded=true;clearTimeout(this.loadTimer);if(this.pending)this.transcribe();}
       if(data.type==='progress'&&this.state==='preparing') this.emit('preparing',data.percent);
       if(data.type==='result'&&this.state==='processing'){this.state='ready';this.emit('result',data.text);}
       if(data.type==='error')this.fail(data.stage);
     };
     this.worker.onerror=()=>this.fail('worker');
     this.worker.postMessage({type:'prepare'});
+    this.loadTimer=setTimeout(()=>this.fail('prepare'),180000);
   }
   emit(state,value){if(!this.closed)this.callback(state,value);}
   async start(){
@@ -25,13 +26,16 @@ export class LocalWhisperSession {
       const Audio=window.AudioContext||window.webkitAudioContext;
       const ctx=new Audio();
       this.context=ctx;
-      const resumed=ctx.resume().catch(()=>{});
-      const stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1},video:false});
+      // Start both calls in the tap handler. iOS may suspend audio during permission prompts.
+      ctx.resume().catch(()=>{});
+      const stream=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
       if(this.closed||this.state!=='requesting'){stream.getTracks().forEach(t=>t.stop());return;}
       this.stream=stream;
-      await resumed;
-      if(this.closed)return;
-      if(ctx.state !== 'running') await ctx.resume();
+      if(ctx.state !== 'running') {
+        this.resumeTimer=setTimeout(()=>this.fail('microphone'),8000);
+        await ctx.resume();
+        clearTimeout(this.resumeTimer);
+      }
       if(this.closed)return;
       this.samples=new Float32Array(MAX_SECONDS*16000);
       this.length=0;this.carry=0;this.sum=0;this.count=0;
@@ -42,6 +46,7 @@ export class LocalWhisperSession {
       if(!Number.isFinite(ratio)||ratio<=0||ratio>1)throw new Error('Unsupported sample rate');
       processor.onaudioprocess=e=>{
         if(this.closed||this.state!=='recording')return;
+        clearTimeout(this.frameTimer);
         const data=e.inputBuffer.getChannelData(0);
         for(let i=0;i<data.length&&this.length<this.samples.length;i++){
           this.sum+=data[i];this.count++;this.carry+=ratio;
@@ -50,6 +55,7 @@ export class LocalWhisperSession {
         if(this.length>=this.samples.length)this.stop();
       };
       this.state='recording';this.emit('recording');
+      this.frameTimer=setTimeout(()=>this.fail('microphone'),6000);
       source.connect(processor);processor.connect(muted);muted.connect(ctx.destination);
       this.timer=setTimeout(()=>this.stop(),MAX_SECONDS*1000);
       stream.getAudioTracks().forEach(t=>{t.onended=()=>{if(this.state==='recording')this.stop();};});
@@ -59,11 +65,18 @@ export class LocalWhisperSession {
     if(this.closed||this.state!=='recording')return;
     this.state='processing';this.releaseMic();
     const samples=this.samples.slice(0,this.length);this.samples.fill(0);this.samples=null;
+    if(samples.length<1600){samples.fill(0);this.state='ready';this.emit('result','');return;}
+    this.pending=samples;
+    if(this.loaded)this.transcribe();
+    else this.emit('preparing');
+  }
+  transcribe(){
+    const samples=this.pending;this.pending=null;
     this.emit('processing');
     this.worker.postMessage({type:'transcribe',samples},[samples.buffer]);
   }
   releaseMic(){
-    clearTimeout(this.timer);
+    clearTimeout(this.timer);clearTimeout(this.resumeTimer);clearTimeout(this.frameTimer);
     if(this.processor){this.processor.onaudioprocess=null;try{this.processor.disconnect();}catch{}}
     try{this.source?.disconnect();}catch{}
     try{this.muted?.disconnect();}catch{}
@@ -74,7 +87,8 @@ export class LocalWhisperSession {
   fail(stage){if(this.closed)return;this.emit('error',stage);this.dispose();}
   dispose(){
     if(this.closed)return;
-    this.closed=true;this.releaseMic();
+    this.closed=true;clearTimeout(this.loadTimer);this.releaseMic();
+    this.pending?.fill(0);this.pending=null;
     this.samples?.fill(0);this.samples=null;
     this.worker.terminate();this.worker=null;
   }
