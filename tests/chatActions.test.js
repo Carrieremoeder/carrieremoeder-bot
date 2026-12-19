@@ -20,3 +20,12 @@ test('normal send appends, no blank turn; clipboard plain text',()=>{
  assert.equal(prepareTurn(history,'Nieuw').length,5);
  assert.equal(copyText('## Reactie\n**Prima.**'),'Reactie\nPrima.');
 });
+
+test('composer waits for a choice, but remains available for a chosen or resumed conversation', async () => {
+  const {shouldShowComposer}=await import('../src/chatActions.js');
+  assert.equal(shouldShowComposer({}),false);
+  assert.equal(shouldShowComposer({selectedSituation:{title:'Bericht ontvangen'}}),true);
+  assert.equal(shouldShowComposer({input:'Hersteld concept'}),true);
+  assert.equal(shouldShowComposer({history:[{role:'user',content:'Hallo'}]}),true);
+  assert.equal(shouldShowComposer({loading:true}),true);
+});

@@ -1,9 +1,10 @@
 import { privacyIssue, PRIVACY_MESSAGE } from "../lib/privacyGuard.js";
 import { CONVERSATION_KEY, DRAFT_KEY, CONVERSATION_TTL, DRAFT_TTL, getRecord, importStorageKey, readEncrypted, writeEncrypted, normalizeConversation } from "./localConversation.js";
-import { prepareTurn, lastUserIndex, copyText } from "./chatActions.js";
+import { prepareTurn, lastUserIndex, copyText, shouldShowComposer } from "./chatActions.js";
 import { readCoachReply } from "../lib/coachStream.js";
 import * as K from "./designTokens.js";
 import { useState, useEffect, useRef } from "react";
+import { flushSync } from "react-dom";
 import { tabSession, WARNING_MS } from "./browserSession.js";
 import AccountLinks from './AccountLinks.jsx';
 import EmailLogin, { readAuthReturn } from "./EmailLogin.jsx";
@@ -152,6 +153,7 @@ export default function App() {
   const [activeId, setActiveId] = useState(null);
   const [history, setHistory] = useState([]);
   const [input, setInput] = useState("");
+  const [selectedSituation, setSelectedSituation] = useState(null);
   const [loading, setLoading] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 720);
   const [chatError, setChatError] = useState("");
@@ -225,7 +227,7 @@ export default function App() {
       setRememberDraft(false); setDraftError(""); setDraftRestored(false);
       conversationOwner.current = ""; setRememberConversation(false); setStorageError("");
       setSettingsOpen(false); setLoggedIn(false); setConsentNeeded(false); setConsentError(""); setHistory([]); setConversations([]); setActiveId(null); setPrivacyConfirmed(false);
-      setInput(""); setPendingImg(null); setChatError(""); setChatStatus(""); setEditIndex(null); setCopyStatus(null); requestPending.current=false; setLoading(false); setUploadingImg(false); setIdleSeconds(null); setLightMode(false);
+      setInput(""); setSelectedSituation(null); setPendingImg(null); setChatError(""); setChatStatus(""); setEditIndex(null); setCopyStatus(null); requestPending.current=false; setLoading(false); setUploadingImg(false); setIdleSeconds(null); setLightMode(false);
       setSessionNotice(reason === 'idle' ? 'Je gesprek is gesloten na 30 minuten zonder activiteit. Als je toegang hebt onthouden, kun je verdergaan op dit apparaat.' : reason === 'expired' ? 'Je sessie is verlopen. Log opnieuw in om verder te gaan.' : '');
     });
     clearLegacy();
@@ -343,6 +345,7 @@ export default function App() {
         if(draft.text) {
           if(!saved?.conversation || draft.id!==saved.conversation.id) { setActiveId(null); setHistory([]); }
           setInput(draft.text);
+          if(!saved?.conversation || draft.id!==saved.conversation.id) setSelectedSituation({title:"Je concept",draft:""});
           if(saved?.conversation && draft.id===saved.conversation.id && Number.isInteger(draft.editIndex) && draft.editIndex===lastUserIndex(saved.conversation.messages))setEditIndex(draft.editIndex);
           setDraftRestored("Je concept is teruggezet. Controleer het en verstuur het wanneer je klaar bent.");
         }
@@ -358,6 +361,16 @@ export default function App() {
   }
   function changeInput(value,id=activeId,editing=editIndex) {
     setInput(value); setDraftRestored(false); setChatError(""); setChatStatus(""); storeDraft(value,id,false,editing);
+  }
+  function chooseSituation(q) {
+    // Mount the input during the tap so mobile Safari can focus it directly.
+    flushSync(() => { setSelectedSituation(q); changeInput(q.draft); });
+    const t=taRef.current;
+    if(t) { t.focus(); t.setSelectionRange(q.draft.length,q.draft.length); t.style.height="auto"; t.style.height=Math.min(t.scrollHeight,120)+"px"; }
+  }
+  function changeSituation() {
+    if(input.trim() && input.trim()!==selectedSituation?.draft.trim() && !window.confirm("Je huidige tekst wissen en een andere situatie kiezen?"))return;
+    changeInput(""); setSelectedSituation(null);
   }
   function toggleRememberDraft(enabled) {
     try {
@@ -393,7 +406,7 @@ export default function App() {
 
   function newConversation() {
     if (loading) return;
-    changeInput("", null,null); setPrivacyConfirmed(false); setEditIndex(null); setCopyStatus(null);
+    changeInput("", null,null); setSelectedSituation(null); setPrivacyConfirmed(false); setEditIndex(null); setCopyStatus(null);
     closeMobileMenu();
     const id = Date.now();
     const conv = { id, title: "Nieuw gesprek", date: new Date().toLocaleDateString("nl-NL"), messages: [] };
@@ -404,7 +417,7 @@ export default function App() {
   function deleteConversation(id) {
     if (loading) return;
     if (!window.confirm("Dit gesprek nu wissen?")) return;
-    if (activeId === id) { changeInput("", null,null); setPrivacyConfirmed(false); setEditIndex(null); setCopyStatus(null); }
+    if (activeId === id) { changeInput("", null,null); setSelectedSituation(null); setPrivacyConfirmed(false); setEditIndex(null); setCopyStatus(null); }
     const updated = conversations.filter(c => c.id !== id);
     saveConversations(updated);
     if (activeId === id) { setActiveId(updated[0]?.id || null); setHistory(updated[0]?.messages || []); }
@@ -412,7 +425,7 @@ export default function App() {
 
   function loadConversation(conv) {
     if (loading) return;
-    if (activeId !== conv.id) { changeInput("", conv.id,null); setPrivacyConfirmed(false); setEditIndex(null); setCopyStatus(null); }
+    if (activeId !== conv.id) { changeInput("", conv.id,null); setSelectedSituation(null); setPrivacyConfirmed(false); setEditIndex(null); setCopyStatus(null); }
     followLatest.current=true; closeMobileMenu(); setActiveId(conv.id); setHistory(conv.messages || []); setPendingImg(null);
     if (conv.messages?.length) saveConversations(conversations, conv.id);
   }
@@ -555,7 +568,7 @@ export default function App() {
       const id = Date.now();
       const first = restored.find(m => m.role === "user")?.content || "Eerder gesprek";
       const conv = { id, title: "Vervolg: " + first.slice(0, 35) + (first.length > 35 ? "..." : ""), date: new Date().toLocaleDateString("nl-NL"), messages: restored };
-      changeInput("", id,null); setPrivacyConfirmed(false); setEditIndex(null); saveConversations([conv, ...conversations], id); setActiveId(id); setHistory(restored); closeMobileMenu();
+      changeInput("", id,null); setSelectedSituation(null); setPrivacyConfirmed(false); setEditIndex(null); saveConversations([conv, ...conversations], id); setActiveId(id); setHistory(restored); closeMobileMenu();
     };
     reader.readAsText(file, "utf-8");
   }
@@ -608,6 +621,8 @@ export default function App() {
       </div>
     );
   }
+
+  const composerVisible=shouldShowComposer({history,input,selectedSituation,loading});
 
   const CSS = `
 ${K.TOKENS_CSS}
@@ -704,11 +719,11 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
                 </div>
               )}
               <div ref={endRef} />
-              {history.length === 0 && !input.trim() && <div className="welcome" style={g.emptyWrap}>
+              {!composerVisible && <div className="welcome" style={g.emptyWrap}>
                 <h2 style={g.emptyH}>Wat houdt je nu bezig?</h2>
-                <p className="intro-note" style={g.emptyP}>Kies een situatie of typ direct je bericht.</p>
+                <p className="intro-note" style={g.emptyP}>Kies waar je mee aan de slag wilt.</p>
                 <div className="quick-choices" style={g.quickBtns}>{QUICK_CHOICES.map(q => (
-                  <button type="button" className="quick-card" disabled={loading} key={q.title} style={{ ...g.quickBtn, background: q.tint, border: `1px solid ${q.edge}`, borderLeft: `4px solid ${q.edge}` }} onClick={() => { changeInput(q.draft); setTimeout(() => { const t = taRef.current; if (t) { t.focus(); t.setSelectionRange(q.draft.length, q.draft.length); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 120) + "px"; } }, 0); }}>
+                  <button type="button" className="quick-card" disabled={loading} key={q.title} style={{ ...g.quickBtn, background: q.tint, border: `1px solid ${q.edge}`, borderLeft: `4px solid ${q.edge}` }} onClick={()=>chooseSituation(q)}>
                     <span style={g.quickTitle}>{q.title}</span>
                     <span className="quick-detail" style={g.quickDetail}>{q.detail}</span>
                   </button>
@@ -721,6 +736,10 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
                 <p style={{ ...g.emptyP, fontSize: "12px", color: C.muted, marginTop: "14px" }}>Je praat met een AI-coach, niet met een mens; dit is geen juridisch, therapeutisch of medisch advies. Je kunt een geanonimiseerd gesprek zelf downloaden. Bewaar dit alleen op een veilig eigen apparaat.</p>
                 {!sidebarOpen && <CrisisNote style={{ marginTop: "14px", maxWidth: "560px", fontSize: "12px" }} />}
               </div>}
+              {composerVisible && history.length===0 && selectedSituation && <div className="welcome" style={g.emptyWrap}>
+                <button className="small-action" type="button" onClick={changeSituation}>← Andere situatie kiezen</button>
+                <h2 style={g.emptyH}>{selectedSituation.title}</h2>
+              </div>}
             </div>
           </div>
           <div style={g.inputBarOuter}>
@@ -729,14 +748,14 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
               {chatError && <p role="alert" style={g.err}>{chatError}</p>}{chatStatus && <p role="status" className="composer-status">{chatStatus}</p>}
               {draftRestored && <p role="status" style={{ fontSize: "13px", color: K.kleur.tekstZacht, margin: "0 0 8px" }}>{draftRestored}</p>}
               {editIndex!==null && <p className="composer-status">Je bewerkt je laatste bericht. <button className="small-action" type="button" disabled={loading} onClick={()=>{setEditIndex(null);changeInput("",activeId,null);}}>Annuleren</button></p>}
-              <textarea aria-label="Jouw bericht" ref={taRef} style={{ ...g.chatTa, borderRadius:"14px" }} value={input} readOnly={loading}
+              {composerVisible && <> <textarea aria-label="Jouw bericht" ref={taRef} style={{ ...g.chatTa, borderRadius:"14px" }} value={input} readOnly={loading}
                 onChange={e => { changeInput(e.target.value); if (taRef.current) { taRef.current.style.height = "auto"; taRef.current.style.height = Math.min(taRef.current.scrollHeight, 120) + "px"; } }}
                 enterKeyHint="enter"
                 placeholder="Vertel me wat er speelt…" rows={1} />
-              <p id="privacy-reminder" className="privacy-reminder">Met versturen of een nieuw antwoord bevestig je dat je geen namen, herkenbare of gevoelige gegevens deelt.</p>
+              <p id="privacy-reminder" className="privacy-reminder">Met versturen of een nieuw antwoord bevestig je dat je geen namen, herkenbare of gevoelige gegevens deelt.</p></>}
               <div className="composer-controls">
                 <button type="button" className="small-action" aria-expanded={settingsOpen} onClick={()=>setSettingsOpen(open=>!open)}>⚙ Bewaren &amp; opties</button>
-                {loading ? <button type="button" className="send-control" onClick={()=>chatController.current?.abort()}>■ Stop</button> : <button type="button" aria-describedby="privacy-reminder" className="send-control" onClick={()=>send()} disabled={!input.trim()}>{!privacyConfirmed?"Bevestig en verstuur":editIndex!==null?"Opnieuw versturen":"Versturen"} ↑</button>}
+                {composerVisible && (loading ? <button type="button" className="send-control" onClick={()=>chatController.current?.abort()}>■ Stop</button> : <button type="button" aria-describedby="privacy-reminder" className="send-control" onClick={()=>send()} disabled={!input.trim()}>{!privacyConfirmed?"Bevestig en verstuur":editIndex!==null?"Opnieuw versturen":"Versturen"} ↑</button>)}
               </div>
               {settingsOpen && <div className="composer-options">
                 {storageReady && <>
@@ -749,7 +768,7 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
                 <button className="small-action" type="button" onClick={()=>setPrivacyConfirmed(false)} disabled={loading}>Privacybevestiging opnieuw tonen</button>
               </div>}
               {draftError&&<span role="alert" className="composer-status">{draftError}</span>}{storageError&&<span role="alert" className="composer-status">{storageError}</span>}
-              <p className="composer-footer">AI-coach · geen juridisch of medisch advies <span className="keyboard-hint"> · Enter voor nieuwe regel</span></p>
+              <p className="composer-footer">AI-coach · geen juridisch of medisch advies {composerVisible && <span className="keyboard-hint"> · Enter voor nieuwe regel</span>}</p>
             </div>
           </div>
         </main>

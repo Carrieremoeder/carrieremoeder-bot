@@ -16,3 +16,7 @@ export function prepareTurn(history, text, {editIndex=null, regenerate=false}={}
 export function copyText(text) {
   return String(text??'').replace(/\*\*(.*?)\*\*/g,'$1').replace(/^#{1,6}\s+/gm,'').trim();
 }
+
+export function shouldShowComposer({history=[],input='',selectedSituation=null,loading=false}) {
+  return history.length>0 || Boolean(input.trim()) || Boolean(selectedSituation) || loading;
+}
