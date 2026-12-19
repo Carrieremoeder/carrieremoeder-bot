@@ -1,0 +1,19 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { privacyIssue } from '../lib/privacyGuard.js';
+
+test('coachantwoorden blokkeren een vervolgvraag niet', () => {
+  const history = [
+    { role: 'user', content: 'Ik heb dit bericht van mijn ex ontvangen: kun je morgen eerder komen?' },
+    { role: 'assistant', content: '**Communicatiemethode**\nGrey Rock — neutraal. Bij ziekte kun je kiezen. Dit is communicatiecoaching, geen juridisch of therapeutisch advies.' },
+    { role: 'user', content: 'En als mijn ex dan boos wordt?' }
+  ];
+  assert.equal(privacyIssue(history), false);
+});
+
+test('jaartallen zijn geen postcode, echte postcodes en namen wel blokkeren', () => {
+  assert.equal(privacyIssue([{ role: 'user', content: 'Sinds de zomer van 2026 is het lastig.' }]), false);
+  assert.equal(privacyIssue([{ role: 'user', content: 'Mijn postcode is 1781 AB' }]), true);
+  assert.equal(privacyIssue([{ role: 'user', content: 'Jan Jansen zegt dat het niet kan' }]), true);
+  assert.equal(privacyIssue([{ role: 'assistant', content: 'Piet Jansen' }]), true);
+});
