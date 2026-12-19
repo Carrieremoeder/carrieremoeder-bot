@@ -71,6 +71,7 @@ export default async function handler(req, res) {
       return res.status(200).json({
         loggedIn: true,
         token: restoreSessionToken(session),
+        remember: true,
         conversationOwner: conversationOwner(session.code),
         consentAnswered: await consentAnswered(session)
       });
@@ -100,7 +101,7 @@ export default async function handler(req, res) {
       if (contact && await freshAccess(contact)) {
         const recentlySent = Date.now() - issuedAtOfLink(currentLoginField(contact)) < RESEND_COOLDOWN_MS;
         if (!recentlySent) {
-          const link = `${publicUrl(req)}/?login=${createLoginToken(contact.id, Date.now(), false)}`;
+          const link = `${publicUrl(req)}/?login=${createLoginToken(contact.id, Date.now(), req.body?.remember === true)}`;
           if (contact.unsubscribed === true) {
             // Geen herinschrijving: alleen een aangevraagde, noodzakelijke servicemail.
             // Bewaar het veld voor dezelfde 60-secondenlimiet als de reguliere route.

@@ -13,7 +13,7 @@ export function readAuthReturn(location) {
 
 export default function EmailLogin({ api, onLogin, notice, styles: g }) {
   const [email, setEmail] = useState('');
-  const remember = false;
+  const [remember, setRemember] = useState(false);
   const [authReturn] = useState(() => readAuthReturn(window.location));
   const [step, setStep] = useState(authReturn.loginToken ? 'verifying' : 'email');
   const [error, setError] = useState('');
@@ -47,6 +47,16 @@ export default function EmailLogin({ api, onLogin, notice, styles: g }) {
     finally { setLoading(false); }
   }
 
+  async function restore() {
+    setLoading(true); setError('');
+    try {
+      const data = await api('session', { method: 'POST', body: JSON.stringify({ action: 'restore' }) });
+      if (!data.loggedIn || !data.token) { setError('Je bewaarde toegang is verlopen of niet beschikbaar. Vraag een nieuwe inloglink aan.'); return; }
+      tabSession.start(data.token); onLogin(data);
+    } catch { setError('Verdergaan lukt niet. Vraag een nieuwe inloglink aan.'); }
+    finally { setLoading(false); }
+  }
+
   const linkStyle = { ...K.tekstCta, textTransform: 'none', letterSpacing: 'normal', fontSize: '13px' };
   const panel = { background: K.kleur.kaartZacht, border: `1px solid ${K.kleur.randVeld}`, padding: '12px 14px', marginBottom: '20px', fontSize: '13px', lineHeight: 1.65, color: K.kleur.tekstZacht };
   return <div style={{ ...g.loginWrap, margin: '40px auto' }}>
@@ -69,9 +79,14 @@ export default function EmailLogin({ api, onLogin, notice, styles: g }) {
         <label htmlFor="login-email" style={g.lbl}>E-mailadres</label>
         <input id="login-email" name="email" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" spellCheck={false} required maxLength={254} style={g.inp} value={email} onChange={event => setEmail(event.target.value)} placeholder="jouw@email.nl" disabled={loading} />
       </div>
+      <label style={{ display:'flex', alignItems:'flex-start', gap:'10px', fontSize:'13px', lineHeight:1.6, margin:'8px 0 16px' }}>
+        <input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)} disabled={loading} />
+        <span>Onthoud mijn toegang 7 dagen op dit apparaat. Alleen op je eigen, beveiligde apparaat aanvinken. Je gesprekken worden niet bewaard.</span>
+      </label>
+      {notice && <button type="button" disabled={loading} onClick={restore} style={{ ...g.ghostBtn, marginBottom:'12px' }}>Verdergaan op dit apparaat</button>}
       {error && <p role="alert" style={g.err}>{error}</p>}
       <button type="submit" style={{ ...g.btnP, width: '100%', marginTop: '4px' }} disabled={loading}>{loading ? 'Even wachten…' : 'Stuur mij een inloglink →'}</button>
-      <p style={{ fontSize: '12px', color: K.kleur.tekstMeta, marginTop: '14px', lineHeight: 1.7 }}>Je hebt geen wachtwoord nodig. Je ontvangt een link per e-mail waarmee je direct inlogt. De link is 1 uur geldig. Na 30 minuten zonder activiteit log je automatisch uit.</p>
+      <p style={{ fontSize: '12px', color: K.kleur.tekstMeta, marginTop: '14px', lineHeight: 1.7 }}>Je hebt geen wachtwoord nodig. Je ontvangt een link per e-mail waarmee je direct inlogt. De link is 1 uur geldig. Na 30 minuten zonder activiteit wordt je gesprek gesloten. Met onthouden toegang kun je binnen 7 dagen verdergaan zonder een nieuwe e-mail.</p>
     </form>}
     {step === 'sent' && <button type="button" style={{ ...linkStyle, marginTop: '4px' }} onClick={() => { setStep('email'); setMessage(''); }}>← Ander e-mailadres gebruiken</button>}
     <AccountLinks style={{ marginTop: '28px', paddingTop: '14px', borderTop: `1px solid ${K.kleur.randVeld}` }} />

@@ -2,11 +2,11 @@ export const IDLE_MS = 30 * 60 * 1000;
 export const WARNING_MS = 60 * 1000;
 export const SESSION_KEY = 'cm-bot-tab-session-v1';
 export const REMEMBER_KEY = 'cm-bot-remember-v1';
-export const REMEMBER_MS = 30 * 24 * 60 * 60 * 1000;
+export const REMEMBER_MS = 7 * 24 * 60 * 60 * 1000;
 
 // Twee soorten sessies:
 // - gewoon: alleen dit tabblad, uitgelogd na 30 minuten zonder activiteit;
-// - "blijf ingelogd": 30 dagen op dit apparaat. Alleen de toegang wordt onthouden, nooit de gesprekken.
+// - onthouden toegang verloopt via een HttpOnly-cookie; toegangstokens in JavaScript blijven kort geldig.
 export function createTabSession({ storage, persistentStorage, navigationType, now = Date.now } = {}) {
   let session = null;
   const listeners = new Set();

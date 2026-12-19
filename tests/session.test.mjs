@@ -102,9 +102,9 @@ test('login via Systeme.io: link only for tagged contacts, no passwords, session
     if (/\/tags$/.test(u.pathname) && init.method === 'POST') return new Response(null, { status: 204 });
     return new Response('', { status: 500 });
   };
-  async function call(body, method = 'POST', authorization = '') {
+  async function call(body, method = 'POST', authorization = '', cookie = '') {
     const res = { headers: {}, setHeader(k, v) { this.headers[k] = v; }, status(n) { this.code = n; return this; }, json(d) { this.data = d; return this; }, end() { return this; } };
-    await sessionHandler({ method, headers: { host: 'bot.example', origin: 'https://bot.example', authorization }, body }, res);
+    await sessionHandler({ method, headers: { host: 'bot.example', origin: 'https://bot.example', authorization, cookie }, body }, res);
     return res;
   }
   // Klant met juiste tag: link wordt in Systeme.io gezet en tag opnieuw toegevoegd.
@@ -140,10 +140,21 @@ test('login via Systeme.io: link only for tagged contacts, no passwords, session
   res = await call({ action: 'verify-link', token });
   assert.equal(res.code, 200);
   assert.equal(currentCode({ headers: { authorization: `Bearer ${res.data.token}` } }), 'SIO-101');
+  const {createLoginToken} = await import('../lib/security.js');
+  const remembered = await call({action:'verify-link',token:createLoginToken(101,Date.now(),true)});
+  assert.equal(remembered.data.remember,true);
+  const cookie = remembered.headers['Set-Cookie'].split(';')[0];
+  assert.match(remembered.headers['Set-Cookie'], /HttpOnly; Secure; SameSite=Strict; Path=\/; Max-Age=604800/);
+  const restored = await call({action:'restore'},'POST','',cookie);
+  assert.equal(restored.data.loggedIn,true);
+  assert.equal(currentCode({headers:{authorization:'Bearer '+restored.data.token}}),'SIO-101');
+  assert.equal(currentCode({headers:{authorization:'Bearer '+cookie.split('=')[1]}}),null);
+  assert.match((await call(undefined,'DELETE','','')).headers['Set-Cookie'],/Max-Age=0/);
   // Vervalste of verlopen link werkt niet.
   assert.equal((await call({ action: 'verify-link', token: token + 'x' })).code, 401);
   // Tag weggehaald: geen toegang meer.
   contacts['klant@example.com'].tags = [];
+  assert.equal((await call({action:'restore'},'POST','',cookie)).data.loggedIn,false);
   assert.equal((await call({ action: 'verify-link', token })).code, 403);
   // Sessie controleren en vernieuwen zonder database.
   assert.equal((await call(undefined, 'GET', `Bearer ${res.data.token}`)).code, 200);
@@ -154,16 +165,18 @@ test('login via Systeme.io: link only for tagged contacts, no passwords, session
   assert.equal((await call({ action: 'login', code: 'TEST-1234', password: 'geheim123' })).code, 400);
 });
 
-test('langdurig ingelogd uitgeschakeld; sessie 30 minuten, link 1 uur', async () => {
+test('opt-in toegang 7 dagen; bearer 30 minuten, link 1 uur', async () => {
   const { setSession: set, currentSession, createLoginToken, readLoginToken } = await import('../lib/security.js');
-  const res = { setHeader() {} };
+  const res = { setHeader(k,v) {this[k]=v;} };
   const long = set(res, 'SIO-5', true);
   assert.equal(currentSession({ headers: { authorization: `Bearer ${long}` } }).remember, false);
+  assert.match(res['Set-Cookie'],/Max-Age=604800/);
+  assert.ok(currentSession({headers:{authorization:'Bearer '+long}}).expires <= Date.now()+1800000);
   const short = set(res, 'SIO-5');
   assert.equal(currentSession({ headers: { authorization: `Bearer ${short}` } }).remember, false);
   const now = Date.now();
   const link = createLoginToken(7, now, true);
-  assert.equal(readLoginToken(link, now + 30 * 60 * 1000).remember, false);
+  assert.equal(readLoginToken(link, now + 30 * 60 * 1000).remember, true);
   assert.equal(readLoginToken(link, now + 61*60*1000), null);
   assert.equal(readLoginToken(link, now + 25 * 3600 * 1000), null);
   assert.equal(readLoginToken(createLoginToken(7, now), now).remember, false);
