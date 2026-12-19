@@ -2,6 +2,7 @@ import { privacyIssue, PRIVACY_MESSAGE } from "../lib/privacyGuard.js";
 import { CONVERSATION_KEY, DRAFT_KEY, CONVERSATION_TTL, DRAFT_TTL, getRecord, importStorageKey, readEncrypted, writeEncrypted, normalizeConversation } from "./localConversation.js";
 import { prepareTurn, lastUserIndex, copyText, shouldShowComposer } from "./chatActions.js";
 import { readCoachReply } from "../lib/coachStream.js";
+import { createTypewriter } from "./typewriter.js";
 import * as K from "./designTokens.js";
 import { useState, useEffect, useRef } from "react";
 import { flushSync } from "react-dom";
@@ -37,7 +38,7 @@ const C = {
   light: K.kleur.vlakAccent, sidebar: K.kleur.paginaZacht,
 };
 const g = {
-  page: { width: "100%", maxWidth: "100%", minWidth: 0, overflowWrap: "anywhere", fontFamily: K.font.sans, background: C.bg, height: "var(--app-height, 100dvh)", minHeight: 0, color: C.dark, fontSize: "14px", display: "flex", flexDirection: "column", overflow: "hidden" },
+  page: { width: "100%", maxWidth: "100%", minWidth: 0, overflowWrap: "anywhere", fontFamily: K.font.sans, background: C.bg, height: "var(--app-height, 100dvh)", minHeight: 0, position: "fixed", top: "var(--app-top, 0px)", left: 0, right: 0, color: C.dark, fontSize: "14px", display: "flex", flexDirection: "column", overflow: "hidden" },
   hdr: { borderBottom: `1px solid ${K.kleur.randStructuur}`, padding: "14px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "8px 12px", background: C.bg, flexShrink: 0, zIndex: 30 },
   hdrLeft: { display: "flex", alignItems: "center", gap: "10px", minWidth: 0 },
   brand: { ...K.label, letterSpacing: "0.22em", color: C.dark },
@@ -184,17 +185,22 @@ export default function App() {
   useEffect(() => {
     const viewport = window.visualViewport;
     function resize() {
-      if(viewport && viewport.scale === 1) document.documentElement.style.setProperty("--app-height", viewport.height + "px");
-      else document.documentElement.style.removeProperty("--app-height");
+      // Houd de app precies binnen het zichtbare deel boven het toetsenbord, zodat iOS
+      // de pagina niet omhoog schuift en het tekstvak in beeld blijft.
+      const root=document.documentElement.style;
+      if(viewport && viewport.scale === 1) { root.setProperty("--app-height", viewport.height + "px"); root.setProperty("--app-top", viewport.offsetTop + "px"); }
+      else { root.removeProperty("--app-height"); root.removeProperty("--app-top"); }
+      if(window.scrollY) window.scrollTo(0,0);
     }
     const capture = event => { event.preventDefault(); setInstallPrompt(event); };
     const installedEvent = () => { setInstalled(true); setInstallPrompt(null); setInstallHelp(false); };
     resize();
     viewport?.addEventListener("resize", resize);
+    viewport?.addEventListener("scroll", resize);
     window.addEventListener("resize", resize);
     window.addEventListener("beforeinstallprompt", capture);
     window.addEventListener("appinstalled", installedEvent);
-    return () => { viewport?.removeEventListener("resize", resize); window.removeEventListener("resize", resize); window.removeEventListener("beforeinstallprompt", capture); window.removeEventListener("appinstalled", installedEvent); document.documentElement.style.removeProperty("--app-height"); clearTimeout(copyTimer.current); };
+    return () => { viewport?.removeEventListener("resize", resize); viewport?.removeEventListener("scroll", resize); window.removeEventListener("resize", resize); window.removeEventListener("beforeinstallprompt", capture); window.removeEventListener("appinstalled", installedEvent); document.documentElement.style.removeProperty("--app-height"); document.documentElement.style.removeProperty("--app-top"); clearTimeout(copyTimer.current); };
   }, []);
 
   async function installApp() {
@@ -501,10 +507,16 @@ export default function App() {
       if(generation!==sessionGeneration.current||!tabSession.token())return;
       if(res.status===401){tabSession.clear('expired');return;}
       if(res.status===422)setPrivacyConfirmed(false);
-      const reply=await readCoachReply(res,text=>{
+      const typer=createTypewriter(text=>{
         if(generation!==sessionGeneration.current||!tabSession.token()||controller.signal.aborted)return;
         setHistory([...nh,{role:"assistant",content:text}]);
-      },meta=>{if(meta?.light&&generation===sessionGeneration.current)setLightMode(true);});
+      },{instant:window.matchMedia?.("(prefers-reduced-motion: reduce)").matches});
+      controller.signal.addEventListener("abort",()=>typer.stop());
+      let reply;
+      try {
+        reply=await readCoachReply(res,text=>typer.push(text),meta=>{if(meta?.light&&generation===sessionGeneration.current)setLightMode(true);});
+      } catch(err) { typer.stop(); throw err; }
+      await typer.finish(reply);
       if(generation!==sessionGeneration.current||!tabSession.token())return;
       if(controller.signal.aborted)throw new DOMException("Gestopt","AbortError");
       const newHistory=[...nh,{role:"assistant",content:reply}];
