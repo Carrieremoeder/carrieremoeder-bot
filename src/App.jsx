@@ -1,5 +1,5 @@
 import { privacyIssue, PRIVACY_MESSAGE } from "../lib/privacyGuard.js";
-import { clearLocalConversation, readLocalConversation, saveLocalConversation } from "./localConversation.js";
+import { CONVERSATION_KEY, DRAFT_KEY, CONVERSATION_TTL, DRAFT_TTL, getRecord, importStorageKey, readEncrypted, writeEncrypted, normalizeConversation } from "./localConversation.js";
 import { readCoachReply } from "../lib/coachStream.js";
 import * as K from "./designTokens.js";
 import { useState, useEffect, useRef } from "react";
@@ -124,25 +124,11 @@ const QUICK_CHOICES = [
   { tint: "#ECEEE6", edge: "#C8CEBD", title: "Ik wil een gesprek voorbereiden", detail: "Bereid een gesprek met je ex voor, zodat je rustig en met regie het gesprek ingaat.", draft: "Ik wil een gesprek met mijn ex voorbereiden. Het gesprek gaat over: " }
 ];
 
-// Concepten blijven uitsluitend in dit tabblad, met afzonderlijke opt-in.
-const DRAFT_KEY = "cm-bot-draft-v1";
-const DRAFT_TTL = 30 * 60 * 1000;
-function clearDraft() { sessionStorage.removeItem(DRAFT_KEY); }
-function readDraft(owner) {
-  const saved = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || "null");
-  if (!saved) return null;
-  if (!owner || saved.owner !== owner || saved.expires <= Date.now() ||
-      !Number.isFinite(saved.expires) || typeof saved.text !== "string") {
-    clearDraft();
-    return null;
-  }
-  return saved;
+// Remove readable legacy records without migrating them.
+function clearLegacy() {
+  try { localStorage.removeItem("cm-bot-last-conversation-v1"); } catch {}
+  try { sessionStorage.removeItem("cm-bot-draft-v1"); } catch {}
 }
-function writeDraft(owner, text, id) {
-  if (!owner) return;
-  sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ owner, text, id, expires: Date.now() + DRAFT_TTL }));
-}
-
 export default function App() {
   const [rememberConversation, setRememberConversation] = useState(false);
   const [storageError, setStorageError] = useState("");
@@ -150,6 +136,11 @@ export default function App() {
   const [draftError, setDraftError] = useState("");
   const [draftRestored, setDraftRestored] = useState(false);
   const conversationOwner = useRef("");
+  const storageKey = useRef(null);
+  const draftWrite = useRef(0);
+  const conversationWrite = useRef(0);
+  const savedId = useRef(null);
+  const [storageReady, setStorageReady] = useState(false);
   const [loggedIn, setLoggedIn] = useState(false);
   const [checking, setChecking] = useState(true);
   const [consentNeeded, setConsentNeeded] = useState(false);
@@ -188,14 +179,15 @@ export default function App() {
       sessionGeneration.current += 1;
       chatController.current?.abort();
       imageReader.current?.abort();
-      try { clearDraft(); localStorage.removeItem("cm-bot-last-conversation-v1"); } catch {}
+      draftWrite.current++; conversationWrite.current++; storageKey.current = null; savedId.current = null; setStorageReady(false);
+      clearLegacy();
       setRememberDraft(false); setDraftError(""); setDraftRestored(false);
       conversationOwner.current = ""; setRememberConversation(false); setStorageError("");
       setLoggedIn(false); setConsentNeeded(false); setConsentError(""); setHistory([]); setConversations([]); setActiveId(null); setPrivacyConfirmed(false);
       setInput(""); setPendingImg(null); setChatError(""); setLoading(false); setUploadingImg(false); setIdleSeconds(null); setLightMode(false);
       setSessionNotice(reason === 'idle' ? 'Je gesprek is gesloten na 30 minuten zonder activiteit. Als je toegang hebt onthouden, kun je verdergaan op dit apparaat.' : reason === 'expired' ? 'Je sessie is verlopen. Log opnieuw in om verder te gaan.' : '');
     });
-    try { localStorage.removeItem("cm-bot-last-conversation-v1"); clearDraft(); } catch {}
+    clearLegacy();
     let cancelled = false;
     if (readAuthReturn(window.location).loginToken) {
       tabSession.clear();
@@ -207,12 +199,12 @@ export default function App() {
     const sessionRequest = hadToken
       ? api("session")
       : api("session", { method: "POST", body: JSON.stringify({ action: "restore" }) });
-    sessionRequest.then(data => {
+    sessionRequest.then(async data => {
       if (cancelled || generation !== sessionGeneration.current || !data.loggedIn) return;
       if (data.token) tabSession.start(data.token, true);
       setConsentNeeded(data.consentAnswered === false);
-      restoreConversation(data);
-      setLoggedIn(true);
+      await restoreConversation(data);
+      if (!cancelled && generation === sessionGeneration.current && tabSession.token()) setLoggedIn(true);
     }).catch(() => {
       if (!cancelled && hadToken && generation === sessionGeneration.current) tabSession.clear('expired');
     }).finally(() => { if (!cancelled) setChecking(false); });
@@ -274,75 +266,85 @@ export default function App() {
   }, [history, loading]);
 
   useEffect(() => {
-    if (!loggedIn || !rememberDraft) return;
-    function expireDraft() {
+    if (!loggedIn || !storageReady) return;
+    function expire() {
+      const owner = conversationOwner.current;
       try {
-        if (!readDraft(conversationOwner.current)) setRememberDraft(false);
-      } catch { setDraftError("Concept bewaren is in deze browser niet beschikbaar."); }
+        if (rememberDraft && !getRecord(sessionStorage,DRAFT_KEY,owner)) { draftWrite.current++; setRememberDraft(false); }
+        if (rememberConversation && !getRecord(localStorage,CONVERSATION_KEY,owner)) { conversationWrite.current++; setRememberConversation(false); savedId.current=null; }
+      } catch {}
     }
-    const timer = window.setInterval(expireDraft, 15_000);
-    window.addEventListener("focus", expireDraft);
-    document.addEventListener("visibilitychange", expireDraft);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener("focus", expireDraft);
-      document.removeEventListener("visibilitychange", expireDraft);
-    };
-  }, [loggedIn, rememberDraft]);
+    const timer = window.setInterval(expire, 15_000);
+    window.addEventListener("focus",expire); document.addEventListener("visibilitychange",expire);
+    return () => { clearInterval(timer); window.removeEventListener("focus",expire); document.removeEventListener("visibilitychange",expire); };
+  },[loggedIn, storageReady, rememberDraft, rememberConversation]);
 
-  function restoreConversation(data) {
-    conversationOwner.current = data.conversationOwner || "";
-    try { localStorage.removeItem("cm-bot-last-conversation-v1"); clearDraft(); } catch {}
+  async function restoreConversation(data) {
+    clearLegacy();
+    const generation=sessionGeneration.current;
+    conversationOwner.current=data.conversationOwner||"";
+    if(!data.storageKey||!conversationOwner.current)return;
+    try {
+      const owner=conversationOwner.current, key=await importStorageKey(data.storageKey);
+      if(generation!==sessionGeneration.current||!tabSession.token())return;
+      storageKey.current=key;
+      setStorageReady(true);
+      const saved=await readEncrypted(localStorage,CONVERSATION_KEY,owner,key);
+      const draft=await readEncrypted(sessionStorage,DRAFT_KEY,owner,key);
+      if(generation!==sessionGeneration.current||!tabSession.token())return;
+      if(saved) {
+        setRememberConversation(true);
+        const conv=saved.conversation;
+        if(conv?.messages?.length) { savedId.current=conv.id; setConversations([conv]); setActiveId(conv.id); setHistory(conv.messages); }
+      }
+      if(draft) {
+        setRememberDraft(true);
+        if(draft.text) {
+          if(!saved?.conversation || draft.id!==saved.conversation.id) { setActiveId(null); setHistory([]); }
+          setInput(draft.text);
+          setDraftRestored("Je concept is teruggezet. Controleer het en verstuur het wanneer je klaar bent.");
+        }
+      }
+    } catch { setStorageError("Lokaal bewaren is in deze browser niet beschikbaar."); }
   }
 
-  function storeDraft(value, id = activeId) {
-    if (!rememberDraft || !tabSession.token()) return;
-    try { writeDraft(conversationOwner.current, value, id); }
-    catch { setDraftError("Je concept kon niet worden bewaard."); }
+  function storeDraft(value, id=activeId, force=false) {
+    if ((!rememberDraft&&!force)||!tabSession.token()||!storageKey.current)return;
+    const seq=++draftWrite.current, owner=conversationOwner.current,key=storageKey.current;
+    writeEncrypted(sessionStorage,DRAFT_KEY,owner,key,{text:value,id},DRAFT_TTL,()=>seq===draftWrite.current&&storageKey.current===key)
+      .catch(()=>setDraftError("Je concept kon niet worden bewaard."));
   }
-
-  function changeInput(value, id = activeId) {
-    setInput(value); setDraftRestored(false);
-    setPrivacyConfirmed(false);
-    storeDraft(value, id);
+  function changeInput(value,id=activeId) {
+    setInput(value); setDraftRestored(false); setPrivacyConfirmed(false); storeDraft(value,id);
   }
-
   function toggleRememberDraft(enabled) {
     try {
-      if (enabled) writeDraft(conversationOwner.current, input, activeId);
-      else clearDraft();
+      draftWrite.current++;
+      if(enabled) storeDraft(input,activeId,true); else sessionStorage.removeItem(DRAFT_KEY);
       setRememberDraft(enabled); setDraftError(""); setDraftRestored(false);
     } catch { setDraftError("De browser kon deze wijziging niet opslaan."); }
   }
-
+  function storeConversation(conversation) {
+    const owner=conversationOwner.current,key=storageKey.current,seq=++conversationWrite.current;
+    const conv=normalizeConversation(conversation);
+    savedId.current=conv?.id??null;
+    writeEncrypted(localStorage,CONVERSATION_KEY,owner,key,{conversation:conv},CONVERSATION_TTL,()=>seq===conversationWrite.current&&storageKey.current===key)
+      .catch(()=>setStorageError("Het laatste gesprek kon niet worden bewaard."));
+  }
   function toggleRememberConversation(enabled) {
-    const owner = conversationOwner.current;
     try {
-      if (enabled) {
-        const active = conversations.find(conversation => conversation.id === activeId && conversation.messages.length);
-        saveLocalConversation(owner, active);
-      } else {
-        clearLocalConversation(owner);
-      }
-      setRememberConversation(enabled);
-      setStorageError("");
+      conversationWrite.current++;
+      if(enabled) storeConversation(conversations.find(c=>c.id===activeId));
+      else { localStorage.removeItem(CONVERSATION_KEY); savedId.current=null; }
+      setRememberConversation(enabled); setStorageError("");
     } catch { setStorageError("De browser kon deze wijziging niet opslaan."); }
   }
-
   function saveConversations(convs, latestId) {
     if (!tabSession.token()) return;
     setConversations(convs);
-    if (!rememberConversation) return;
-    const owner = conversationOwner.current;
-    try {
-      const saved = readLocalConversation();
-      if (saved?.owner !== owner) {
-        setRememberConversation(false);
-        return;
-      }
-      const latest = convs.find(conversation => conversation.id === (latestId ?? saved.conversation?.id) && conversation.messages.length);
-      if (latestId || (!latest && saved.conversation)) saveLocalConversation(owner, latest);
-    } catch { setStorageError("Het laatste gesprek kon niet worden bewaard."); }
+    if (!rememberConversation || !storageKey.current) return;
+    const latest=convs.find(c=>c.id===(latestId??savedId.current)&&c.messages.length);
+    if(latestId||(!latest&&savedId.current))storeConversation(latest);
   }
 
   function closeMobileMenu() { if (window.innerWidth <= 720) setSidebarOpen(false); }
@@ -460,8 +462,9 @@ export default function App() {
 
   function logout() {
     let notice = "";
-    try { clearDraft(); } catch { notice = "De browser kon het concept niet wissen. Wis de sitegegevens van de Bot in je browser."; }
-    try { localStorage.removeItem("cm-bot-last-conversation-v1"); }
+    draftWrite.current++; conversationWrite.current++;
+    try { sessionStorage.removeItem(DRAFT_KEY); } catch { notice = "De browser kon het concept niet wissen. Wis de sitegegevens van de Bot in je browser."; }
+    try { localStorage.removeItem(CONVERSATION_KEY); clearLegacy(); }
     catch {
       notice = "De browser kon het bewaarde gesprek niet wissen. Wis de sitegegevens van de Bot in je browser.";
     }
@@ -579,7 +582,7 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
     <div style={{ ...g.page, overflowY: "auto" }}>
       <style>{CSS}</style>
       <BrandHeader />
-      <EmailLogin api={api} styles={g} notice={sessionNotice} onLogin={data => { setSessionNotice(""); restoreConversation(data); setConsentNeeded(data?.consentAnswered === false); setLoggedIn(true); }} />
+      <EmailLogin api={api} styles={g} notice={sessionNotice} onLogin={async data => { setChecking(true); setSessionNotice(""); const generation=sessionGeneration.current; await restoreConversation(data); if(generation===sessionGeneration.current&&tabSession.token()){ setConsentNeeded(data?.consentAnswered === false); setLoggedIn(true); } setChecking(false); }} />
     </div>
   );
   if (consentNeeded) return (
@@ -605,7 +608,7 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
         {sidebarOpen && <aside id="gesprekkenmenu" aria-label="Gesprekken" className="chat-sidebar" style={g.sidebar}>
           <button style={g.newBtn} disabled={loading} onClick={newConversation}>+ Nieuw gesprek</button>
           <div style={g.sideHeader}>Gesprekken</div>
-          <p style={{ fontSize:"12px", color:C.muted, padding:"0 16px" }}>Gesprekken blijven alleen in dit geopende tabblad. Bij uitloggen of herladen kunnen ze verdwijnen.</p>
+          <div style={{fontSize:"12px",color:C.muted,padding:"0 16px"}}>{storageReady && <label><input type="checkbox" checked={rememberConversation} disabled={loading} onChange={e=>toggleRememberConversation(e.target.checked)} /> Onthoud mijn laatste gesprek (30 dagen)</label>}<p>Versleuteld op je eigen apparaat. Alleen inschakelen op een beveiligd privéapparaat. Uitloggen wist de lokale kopie.</p>{storageError&&<p role="alert">{storageError}</p>}</div>
           {conversations.length === 0 && <div style={{ padding: "10px 16px", fontSize: "12px", color: C.muted }}>Nog geen gesprekken</div>}
           {conversations.map(conv => (
             <div key={conv.id} style={g.convItem(conv.id === activeId)}>
@@ -662,7 +665,7 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
                 {history.length > 0 && <button type="button" style={g.attachBtn(false)} onClick={downloadConversation} disabled={loading} title="Sla dit gesprek op als bestand op je eigen apparaat">↓ Gesprek downloaden</button>}
                 <button type="button" aria-label="Bericht versturen" style={g.sendBtn(loading || !privacyConfirmed || (!input.trim() && !pendingImg))} onClick={send} disabled={loading || !privacyConfirmed || (!input.trim() && !pendingImg)}>Versturen →</button>
               </div>
-              <p style={{fontSize:"12px",color:C.muted}}>Concepten en gesprekken worden tijdelijk niet meer in de browseropslag bewaard. Houd dit tabblad open als je wilt wisselen tussen apps.</p>
+              {storageReady&&<div style={{display:"grid",gap:"6px",fontSize:"12px",color:C.muted,marginTop:"8px"}}><label><input type="checkbox" checked={rememberDraft} disabled={loading} onChange={e=>toggleRememberDraft(e.target.checked)} /> Bewaar mijn concept tijdens het wisselen van apps (30 min)</label>{!sidebarOpen&&<label><input type="checkbox" checked={rememberConversation} disabled={loading} onChange={e=>toggleRememberConversation(e.target.checked)} /> Onthoud mijn laatste gesprek (30 dagen)</label>}<span>Alleen op je eigen beveiligde apparaat. Versleuteld in deze browser; je kunt beide opties uitzetten om te wissen.</span>{draftError&&<span role="alert">{draftError}</span>}{!sidebarOpen&&storageError&&<span role="alert">{storageError}</span>}</div>}
               <p id="dictation-hint" style={{ fontSize: "11px", color: C.muted, lineHeight: 1.5, margin: "8px 0 0" }}>Wil je inspreken? Gebruik het microfoontje van je eigen toetsenbord, als dit lokaal werkt. Controleer de tekst vóór versturen. De Bot ontvangt geen audio.</p>
               <div className="composer-hints" style={{ display: "flex", justifyContent: "space-between", gap: "18px", marginTop: "10px", lineHeight: 1.6 }}>
                 <span className="keyboard-hint" style={{ fontSize: "10px", color: C.muted }}>Enter voor een nieuwe regel</span>

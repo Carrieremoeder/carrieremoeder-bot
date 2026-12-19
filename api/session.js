@@ -1,4 +1,4 @@
-import { clearSession, conversationOwner, createLoginToken, currentSession, issuedAtOfLink, readLoginToken, rememberedSession, restoreSessionToken, sameOrigin, setSession } from '../lib/security.js';
+import { clearSession, conversationOwner, conversationStorageKey, createLoginToken, currentSession, issuedAtOfLink, readLoginToken, rememberedSession, restoreSessionToken, sameOrigin, setSession } from '../lib/security.js';
 import { currentLoginField, findContact, getContact, normaliseEmail, sendLoginLink, setLinkField } from '../lib/systeme.js';
 import { billingContactId, canUseBot, currentStatus, syncStatus } from '../lib/botStatus.js';
 import { hasAnswered, saveConsent } from '../lib/consent.js';
@@ -55,7 +55,7 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
       const session = await activeSession(currentSession(req));
       if (!session) return res.status(401).json({ error: 'Log opnieuw in.' });
-      return res.status(200).json({ loggedIn: true, conversationOwner: conversationOwner(session.code), consentAnswered: await consentAnswered(session) });
+      return res.status(200).json({ loggedIn: true, conversationOwner: conversationOwner(session.code), storageKey: conversationStorageKey(session.code), consentAnswered: await consentAnswered(session) });
     }
     if (req.method === 'DELETE') { if (!sameOrigin(req)) return res.status(403).end(); clearSession(res); return res.status(204).end(); }
     if (req.method !== 'POST') return res.status(405).end();
@@ -72,7 +72,7 @@ export default async function handler(req, res) {
         loggedIn: true,
         token: restoreSessionToken(session),
         remember: true,
-        conversationOwner: conversationOwner(session.code),
+        conversationOwner: conversationOwner(session.code), storageKey: conversationStorageKey(session.code),
         consentAnswered: await consentAnswered(session)
       });
     }
@@ -124,7 +124,7 @@ export default async function handler(req, res) {
       let contact = null;
       try { contact = await getContact(login.contactId); } catch (error) { if (error.status !== 404) throw error; }
       if (!(await freshAccess(contact))) return res.status(403).json({ error: 'We vinden geen actieve toegang tot de Bot bij dit account.' });
-      return res.status(200).json({ loggedIn: true, token: setSession(res, 'SIO-' + login.contactId, login.remember), remember: login.remember, conversationOwner: conversationOwner('SIO-' + login.contactId), consentAnswered: hasAnswered(contact) });
+      return res.status(200).json({ loggedIn: true, token: setSession(res, 'SIO-' + login.contactId, login.remember), remember: login.remember, conversationOwner: conversationOwner('SIO-' + login.contactId), storageKey: conversationStorageKey('SIO-' + login.contactId), consentAnswered: hasAnswered(contact) });
     }
 
     return res.status(400).json({ error: 'Ongeldige aanvraag.' });

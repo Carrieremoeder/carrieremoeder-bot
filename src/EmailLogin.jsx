@@ -81,7 +81,7 @@ export default function EmailLogin({ api, onLogin, notice, styles: g }) {
       </div>
       <label style={{ display:'flex', alignItems:'flex-start', gap:'10px', fontSize:'13px', lineHeight:1.6, margin:'8px 0 16px' }}>
         <input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)} disabled={loading} />
-        <span>Onthoud mijn toegang 7 dagen op dit apparaat. Alleen op je eigen, beveiligde apparaat aanvinken. Je gesprekken worden niet bewaard.</span>
+        <span>Onthoud mijn toegang 7 dagen op dit apparaat. Alleen op je eigen, beveiligde apparaat aanvinken. Dit onthoudt alleen toegang, niet je gesprekken.</span>
       </label>
       {notice && <button type="button" disabled={loading} onClick={restore} style={{ ...g.ghostBtn, marginBottom:'12px' }}>Verdergaan op dit apparaat</button>}
       {error && <p role="alert" style={g.err}>{error}</p>}

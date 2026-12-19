@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { createTabSession, IDLE_MS, WARNING_MS, SESSION_KEY } from '../src/browserSession.js';
-import { currentCode, setSession } from '../lib/security.js';
+import { currentCode, setSession, conversationStorageKey } from '../lib/security.js';
 import sessionHandler from '../api/session.js';
 
 function fixture() {
@@ -197,4 +197,12 @@ test('geen sessie overleeft een nieuw tabblad', async () => {
   d.start('kort');
   const e = createTabSession({ storage: mem(), persistentStorage: local, navigationType: 'navigate' });
   assert.equal(e.token(), '');
+});
+
+test('local encryption keys are account-bound and domain separated',()=>{
+ process.env.BOT_SESSION_SECRET='test-only-secret-with-at-least-32-characters';
+ const key=conversationStorageKey('SIO-101');
+ assert.equal(Buffer.from(key,'base64url').length,32);
+ assert.equal(key,conversationStorageKey('SIO-101'));
+ assert.notEqual(key,conversationStorageKey('SIO-202'));
 });
