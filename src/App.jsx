@@ -120,10 +120,10 @@ function ConsentScreen({ styles: g, onAnswer, onLogout, saving, error }) {
 }
 
 const QUICK_CHOICES = [
-  { tint: "#F3ECE1", edge: "#D9CBB4", title: "Ik heb een bericht van mijn ex ontvangen", detail: "Vat het bericht zonder herkenbare details samen en gebruik bijvoorbeeld \"mijn ex\".", draft: "Ik heb dit bericht van mijn ex ontvangen: " },
-  { tint: "#F3E9E4", edge: "#D9C3B8", title: "Ik wil zelf een bericht aan mijn ex sturen", detail: "Vind woorden die duidelijk zijn en bij jouw grenzen passen.", draft: "Ik wil zelf een bericht aan mijn ex sturen. Dit wil ik duidelijk maken: " },
-  { tint: "#ECEEE6", edge: "#C8CEBD", title: "Ik wil een gesprek voorbereiden", detail: "Bereid een gesprek met je ex voor.", draft: "Ik wil een gesprek met mijn ex voorbereiden. Het gesprek gaat over: " },
-  { tint: "#F4EFE5", edge: "#D9CBB4", title: "Ik wil rust terugvinden", detail: "Even afstand nemen voordat je reageert.", draft: "Ik merk dat ik geraakt ben en wil eerst rust terugvinden. " }
+  { tint: "#F3ECE1", edge: "#D9CBB4", title: "Bericht ontvangen", detail: "Plak of typ het bericht zonder namen of herkenbare details.", draft: "Ik heb dit bericht van mijn ex ontvangen: " },
+  { tint: "#F3E9E4", edge: "#D9C3B8", title: "Zelf een bericht sturen", detail: "Vind woorden die duidelijk zijn en bij jouw grenzen passen.", draft: "Ik wil zelf een bericht aan mijn ex sturen. Dit wil ik duidelijk maken: " },
+  { tint: "#ECEEE6", edge: "#C8CEBD", title: "Gesprek voorbereiden", detail: "Bereid een gesprek met je ex voor.", draft: "Ik wil een gesprek met mijn ex voorbereiden. Het gesprek gaat over: " },
+  { tint: "#F4EFE5", edge: "#D9CBB4", title: "Rust terugvinden", detail: "Even afstand nemen voordat je reageert.", draft: "Ik merk dat ik geraakt ben en wil eerst rust terugvinden. " }
 ];
 
 // Remove readable legacy records without migrating them.
@@ -455,11 +455,13 @@ export default function App() {
     const msg = input.trim();
     const nh=prepareTurn(history,msg,{editIndex,regenerate});
     if(!nh)return;
-    if(!privacyConfirmed || privacyIssue(nh.slice(-10))) {
+    if(privacyIssue(nh.slice(-10))) {
       setChatError(PRIVACY_MESSAGE);
       setPrivacyConfirmed(false);
       return;
     }
+    // The visible send action explicitly confirms minimisation; filtering still runs every time.
+    setPrivacyConfirmed(true);
     requestPending.current=true;followLatest.current=true;
     let currentId = activeId;
     let currentConvs = conversations;
@@ -600,7 +602,7 @@ export default function App() {
         </div>
         {!loading && <div className="message-actions">
           {!isUser && <button className="small-action" type="button" onClick={()=>copyAnswer(text,i)}>⧉ {copyStatus?.index===i?copyStatus.text:"Kopieer antwoord"}</button>}
-          {!isUser && i===history.length-1 && <button className="small-action" type="button" disabled={!privacyConfirmed||!!input.trim()||editIndex!==null} onClick={()=>send({regenerate:true})}>↻ Nieuw antwoord</button>}
+          {!isUser && i===history.length-1 && <button className="small-action" type="button" disabled={!!input.trim()||editIndex!==null} aria-describedby="privacy-reminder" onClick={()=>send({regenerate:true})}>↻ {privacyConfirmed?"Nieuw antwoord":"Bevestig en vraag nieuw antwoord"}</button>}
           {isUser && i===lastUserIndex(history) && <button className="small-action" type="button" disabled={!!input.trim()} onClick={()=>editMessage(i)}>✎ Bewerken</button>}
         </div>}
       </div>
@@ -624,8 +626,7 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
 .message-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:3px;align-items:center}
 .composer-controls{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:5px}
 .send-control{background:#6B5344!important;color:white;border:1px solid #6B5344;padding:9px 16px;border-radius:12px;min-height:44px;font-weight:600;cursor:pointer}
-.privacy-check{display:flex;align-items:center;gap:8px;font-size:12px;line-height:1.4;margin-top:7px;color:#5a4e48}
-.privacy-check input,.composer-options input{width:18px;height:18px;flex-shrink:0}
+.composer-options input{width:18px;height:18px;flex-shrink:0}
 .privacy-reminder,.composer-footer,.composer-status{font-size:11px;line-height:1.45;color:#796961;margin:5px 0}
 .composer-options{display:grid;gap:8px;font-size:12px;line-height:1.45;max-height:180px;overflow:auto;background:#fffcf8;border:1px solid #eae3d2;border-radius:12px;padding:10px;margin-top:7px;color:#5a4e48}
 .composer-options label{display:flex;align-items:center;gap:8px}
@@ -638,8 +639,8 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
 .chat-sidebar{position:absolute;inset:0 auto 0 0;z-index:20;width:min(280px,85vw)!important;min-width:0!important}
 .menu-backdrop{display:block;position:absolute;inset:0;background:rgba(28,20,16,.22);border:0;z-index:19}
 .chat-messages{padding:24px 18px!important}.welcome{padding:0 0 18px!important}
-.welcome h2{font-size:34px!important}.quick-choices{grid-template-columns:1fr!important;gap:8px!important}.quick-card{padding:14px!important}
-.composer{padding:8px max(12px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))!important}.composer-options{max-height:110px}.privacy-reminder{font-size:10px}.composer-footer{font-size:10px}.message-actions button{min-height:44px}.chat-messages{padding-bottom:12px!important}input,textarea,select{font-size:16px!important}
+.welcome h2{font-size:27px!important;margin-bottom:8px!important}.quick-choices{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important;margin:16px 0!important}.quick-card{padding:11px!important;min-height:64px;border-radius:10px}.quick-card .quick-detail{display:none}.welcome .intro-note{font-size:13px!important}.send-control{font-size:13px;padding:9px 12px}.composer-controls .small-action{font-size:11px}
+.composer{padding:8px max(12px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))!important}.composer-options{max-height:110px}.privacy-reminder{font-size:12px}.composer-footer{font-size:10px}.message-actions button{min-height:44px}.chat-messages{padding-bottom:12px!important}input,textarea,select{font-size:16px!important}
 .composer button{flex-shrink:0}.composer-hints>span{min-width:0;overflow-wrap:anywhere}
 .composer-hints{flex-direction:column;gap:5px}.keyboard-hint{display:none}
 }
@@ -703,13 +704,13 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
                 </div>
               )}
               <div ref={endRef} />
-              {history.length === 0 && <div className="welcome" style={g.emptyWrap}>
+              {history.length === 0 && !input.trim() && <div className="welcome" style={g.emptyWrap}>
                 <h2 style={g.emptyH}>Wat houdt je nu bezig?</h2>
-                <p style={g.emptyP}>Kies waar je mee aan de slag wilt, of typ direct je situatie in het tekstvak.</p>
+                <p className="intro-note" style={g.emptyP}>Kies een situatie of typ direct je bericht.</p>
                 <div className="quick-choices" style={g.quickBtns}>{QUICK_CHOICES.map(q => (
-                  <button type="button" className="quick-card" disabled={loading||!!input.trim()} key={q.title} style={{ ...g.quickBtn, background: q.tint, border: `1px solid ${q.edge}`, borderLeft: `4px solid ${q.edge}` }} onClick={() => { changeInput(q.draft); setTimeout(() => { const t = taRef.current; if (t) { t.focus(); t.setSelectionRange(q.draft.length, q.draft.length); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 120) + "px"; } }, 0); }}>
+                  <button type="button" className="quick-card" disabled={loading} key={q.title} style={{ ...g.quickBtn, background: q.tint, border: `1px solid ${q.edge}`, borderLeft: `4px solid ${q.edge}` }} onClick={() => { changeInput(q.draft); setTimeout(() => { const t = taRef.current; if (t) { t.focus(); t.setSelectionRange(q.draft.length, q.draft.length); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 120) + "px"; } }, 0); }}>
                     <span style={g.quickTitle}>{q.title}</span>
-                    <span style={g.quickDetail}>{q.detail}</span>
+                    <span className="quick-detail" style={g.quickDetail}>{q.detail}</span>
                   </button>
                 ))}</div>
                 <input ref={fileRef} type="file" accept=".txt,text/plain" style={{ display: "none" }} onChange={e => { importConversation(e.target.files?.[0]); e.target.value = ""; }} />
@@ -732,11 +733,10 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
                 onChange={e => { changeInput(e.target.value); if (taRef.current) { taRef.current.style.height = "auto"; taRef.current.style.height = Math.min(taRef.current.scrollHeight, 120) + "px"; } }}
                 enterKeyHint="enter"
                 placeholder="Vertel me wat er speelt…" rows={1} />
-              {!privacyConfirmed && <label className="privacy-check"><input type="checkbox" checked={privacyConfirmed} disabled={loading} onChange={e=>setPrivacyConfirmed(e.target.checked)} /> Ik deel in dit gesprek geen herkenbare of gevoelige gegevens.</label>}
-              {privacyConfirmed && <p className="privacy-reminder">Laat namen en gevoelige details weg. Met versturen of een nieuw antwoord bevestig je dit opnieuw.</p>}
+              <p id="privacy-reminder" className="privacy-reminder">Met versturen of een nieuw antwoord bevestig je dat je geen namen, herkenbare of gevoelige gegevens deelt.</p>
               <div className="composer-controls">
                 <button type="button" className="small-action" aria-expanded={settingsOpen} onClick={()=>setSettingsOpen(open=>!open)}>⚙ Bewaren &amp; opties</button>
-                {loading ? <button type="button" className="send-control" onClick={()=>chatController.current?.abort()}>■ Stop</button> : <button type="button" aria-label="Bericht versturen" className="send-control" onClick={()=>send()} disabled={!privacyConfirmed||!input.trim()}>{editIndex!==null?"Opnieuw versturen":"Versturen"} ↑</button>}
+                {loading ? <button type="button" className="send-control" onClick={()=>chatController.current?.abort()}>■ Stop</button> : <button type="button" aria-describedby="privacy-reminder" className="send-control" onClick={()=>send()} disabled={!input.trim()}>{!privacyConfirmed?"Bevestig en verstuur":editIndex!==null?"Opnieuw versturen":"Versturen"} ↑</button>}
               </div>
               {settingsOpen && <div className="composer-options">
                 {storageReady && <>
