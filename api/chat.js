@@ -74,7 +74,7 @@ export default async function handler(req, res) {
           method: 'POST',
           headers: { ...provider.headers, 'Content-Type': 'application/json' },
           signal: controller.signal,
-          redirect: 'error',
+          redirect: 'manual', // 'error' wordt bij onze Cloudflare-instelling geweigerd; een 3xx-antwoord geldt hieronder als fout.
           body: JSON.stringify({
             model: provider.model,
             instructions: BOT_INSTRUCTIES,
