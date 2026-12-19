@@ -1,5 +1,6 @@
 import { privacyIssue, PRIVACY_MESSAGE } from "../lib/privacyGuard.js";
 import { CONVERSATION_KEY, DRAFT_KEY, CONVERSATION_TTL, DRAFT_TTL, getRecord, importStorageKey, readEncrypted, writeEncrypted, normalizeConversation } from "./localConversation.js";
+import { prepareTurn, lastUserIndex, copyText } from "./chatActions.js";
 import { readCoachReply } from "../lib/coachStream.js";
 import * as K from "./designTokens.js";
 import { useState, useEffect, useRef } from "react";
@@ -35,7 +36,7 @@ const C = {
   light: K.kleur.vlakAccent, sidebar: K.kleur.paginaZacht,
 };
 const g = {
-  page: { width: "100%", maxWidth: "100%", minWidth: 0, overflowWrap: "anywhere", fontFamily: K.font.sans, background: C.bg, height: "100dvh", minHeight: "100dvh", color: C.dark, fontSize: "14px", display: "flex", flexDirection: "column", overflow: "hidden" },
+  page: { width: "100%", maxWidth: "100%", minWidth: 0, overflowWrap: "anywhere", fontFamily: K.font.sans, background: C.bg, height: "var(--app-height, 100dvh)", minHeight: 0, color: C.dark, fontSize: "14px", display: "flex", flexDirection: "column", overflow: "hidden" },
   hdr: { borderBottom: `1px solid ${K.kleur.randStructuur}`, padding: "14px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "8px 12px", background: C.bg, flexShrink: 0, zIndex: 30 },
   hdrLeft: { display: "flex", alignItems: "center", gap: "10px", minWidth: 0 },
   brand: { ...K.label, letterSpacing: "0.22em", color: C.dark },
@@ -61,7 +62,7 @@ const g = {
   msgs: { padding: "32px", maxWidth: "860px", width: "100%", margin: "0 auto" },
   bubble: role => ({ marginBottom: "16px", display: "flex", flexDirection: "column", alignItems: role === "user" ? "flex-end" : "flex-start" }),
   bLbl: { ...K.labelKlein, marginBottom: "5px" },
-  bBody: role => ({ minWidth: 0, maxWidth: role === "assistant" ? "100%" : "85%", padding: "12px 16px", background: role === "user" ? K.kleur.accentVlakLicht : C.white, color: C.dark, fontSize: "14px", lineHeight: 1.55, border: `1px solid ${role === "user" ? K.kleur.accentRandZacht : C.border}`, borderLeft: role === "assistant" ? `2px solid ${K.kleur.accentSteun}` : undefined, overflowWrap: "anywhere" }),
+  bBody: role => ({ minWidth: 0, maxWidth: role === "assistant" ? "100%" : "85%", padding: "12px 16px", background: role === "user" ? K.kleur.accentVlakLicht : C.white, color: C.dark, fontSize: "14px", lineHeight: 1.55, border: `1px solid ${role === "user" ? K.kleur.accentRandZacht : C.border}`, borderRadius: role === "user" ? "16px 16px 4px 16px" : "4px 14px 14px 14px", borderLeft: role === "assistant" ? `2px solid ${K.kleur.accentSteun}` : undefined, overflowWrap: "anywhere" }),
   inputBar: { padding: "18px 32px 16px", maxWidth: "860px", width: "100%", margin: "0 auto" },
   inputBarOuter: { minWidth: 0, maxWidth: "100%", borderTop: `1px solid ${K.kleur.randStructuur}`, background: C.bg, flexShrink: 0 },
   inputRow: { display: "flex", gap: "8px", alignItems: "center", justifyContent: "flex-end", marginTop: "8px" },
@@ -72,12 +73,12 @@ const g = {
   emptyWrap: { padding: "24px 0 36px", maxWidth: "760px", margin: "0 auto" },
   emptyH: { ...K.serifKop("40px"), margin: "0 0 16px" },
   emptyP: { fontSize: "14px", color: K.kleur.tekstZacht, lineHeight: 1.75, margin: 0, maxWidth: "560px" },
-  quickBtns: { display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "18px", margin: "36px 0 32px" },
+  quickBtns: { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "18px", margin: "36px 0 32px" },
   quickBtn: { display: "flex", flexDirection: "column", alignItems: "flex-start", textAlign: "left", padding: "24px 22px", background: C.white, border: `1px solid ${C.border}`, color: C.dark, cursor: "pointer", fontFamily: K.font.sans },
   quickTitle: { fontSize: "15px", fontWeight: 500, lineHeight: 1.4 },
   quickDetail: { fontSize: "13px", color: K.kleur.tekstZacht, lineHeight: 1.6, margin: "10px 0 0" },
 };
-function BrandHeader({ loggedIn = false, loading = false, sidebarOpen, onMenu, onLogout }) {
+function BrandHeader({ loggedIn = false, loading = false, sidebarOpen, onMenu, onLogout, onNew }) {
   return <header style={g.hdr} className="hdr-bar">
     <div style={g.hdrLeft} className="hdr-brand">
       {loggedIn && <button type="button" style={K.icoonKnop} onClick={onMenu} aria-label="Gesprekkenmenu" aria-expanded={sidebarOpen} aria-controls="gesprekkenmenu">☰</button>}
@@ -85,7 +86,7 @@ function BrandHeader({ loggedIn = false, loading = false, sidebarOpen, onMenu, o
       <span style={g.hdrDivider} className="hdr-divider" />
       <span style={g.sub} className="hdr-sub">Always In Control Bot</span>
     </div>
-    {loggedIn && <button style={g.ghostBtn} onClick={onLogout} disabled={loading}>Uitloggen</button>}
+    {loggedIn && <div className="header-actions"><button style={g.ghostBtn} onClick={onNew} disabled={loading} aria-label="Nieuw gesprek">+ Nieuw</button><button className="desktop-logout" style={g.ghostBtn} onClick={onLogout} disabled={loading}>Uitloggen</button></div>}
   </header>;
 }
 
@@ -121,7 +122,8 @@ function ConsentScreen({ styles: g, onAnswer, onLogout, saving, error }) {
 const QUICK_CHOICES = [
   { tint: "#F3ECE1", edge: "#D9CBB4", title: "Ik heb een bericht van mijn ex ontvangen", detail: "Vat het bericht zonder herkenbare details samen en gebruik bijvoorbeeld \"mijn ex\".", draft: "Ik heb dit bericht van mijn ex ontvangen: " },
   { tint: "#F3E9E4", edge: "#D9C3B8", title: "Ik wil zelf een bericht aan mijn ex sturen", detail: "Vind woorden die duidelijk zijn en bij jouw grenzen passen.", draft: "Ik wil zelf een bericht aan mijn ex sturen. Dit wil ik duidelijk maken: " },
-  { tint: "#ECEEE6", edge: "#C8CEBD", title: "Ik wil een gesprek voorbereiden", detail: "Bereid een gesprek met je ex voor, zodat je rustig en met regie het gesprek ingaat.", draft: "Ik wil een gesprek met mijn ex voorbereiden. Het gesprek gaat over: " }
+  { tint: "#ECEEE6", edge: "#C8CEBD", title: "Ik wil een gesprek voorbereiden", detail: "Bereid een gesprek met je ex voor.", draft: "Ik wil een gesprek met mijn ex voorbereiden. Het gesprek gaat over: " },
+  { tint: "#F4EFE5", edge: "#D9CBB4", title: "Ik wil rust terugvinden", detail: "Even afstand nemen voordat je reageert.", draft: "Ik merk dat ik geraakt ben en wil eerst rust terugvinden. " }
 ];
 
 // Remove readable legacy records without migrating them.
@@ -154,6 +156,13 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 720);
   const [chatError, setChatError] = useState("");
   const [privacyConfirmed, setPrivacyConfirmed] = useState(false);
+  const [editIndex, setEditIndex] = useState(null);
+  const [copyStatus, setCopyStatus] = useState(null);
+  const [chatStatus, setChatStatus] = useState("");
+  const [installPrompt, setInstallPrompt] = useState(null);
+  const [installHelp, setInstallHelp] = useState(false);
+  const [installed, setInstalled] = useState(() => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [pendingImg, setPendingImg] = useState(null);
   const [uploadingImg, setUploadingImg] = useState(false);
   const [sessionNotice, setSessionNotice] = useState("");
@@ -166,6 +175,38 @@ export default function App() {
   const scrollRef = useRef(null);
   const taRef = useRef(null);
   const fileRef = useRef(null);
+  const copyTimer = useRef(null);
+  const requestPending = useRef(false);
+  const followLatest = useRef(true);
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    function resize() {
+      if(viewport && viewport.scale === 1) document.documentElement.style.setProperty("--app-height", viewport.height + "px");
+      else document.documentElement.style.removeProperty("--app-height");
+    }
+    const capture = event => { event.preventDefault(); setInstallPrompt(event); };
+    const installedEvent = () => { setInstalled(true); setInstallPrompt(null); setInstallHelp(false); };
+    resize();
+    viewport?.addEventListener("resize", resize);
+    window.addEventListener("resize", resize);
+    window.addEventListener("beforeinstallprompt", capture);
+    window.addEventListener("appinstalled", installedEvent);
+    return () => { viewport?.removeEventListener("resize", resize); window.removeEventListener("resize", resize); window.removeEventListener("beforeinstallprompt", capture); window.removeEventListener("appinstalled", installedEvent); document.documentElement.style.removeProperty("--app-height"); clearTimeout(copyTimer.current); };
+  }, []);
+
+  async function installApp() {
+    if(installPrompt) {
+      try { await installPrompt.prompt(); await installPrompt.userChoice; }
+      catch { setInstallHelp(true); }
+      finally { setInstallPrompt(null); }
+    } else setInstallHelp(open=>!open);
+  }
+  function installControl() {
+    if(installed) return null;
+    return <div className="install-control"><button type="button" className="small-action" onClick={installApp}>＋ Zet de bot op je beginscherm</button>
+      {installHelp && <p className="install-help">iPhone: open in Safari, tik op Delen en kies ‘Zet op beginscherm’. Android/Samsung: open het browsermenu (⋮) en kies ‘App installeren’ of ‘Toevoegen aan startscherm’. Gebruik daarna het nieuwe icoon. Je moet daar mogelijk opnieuw inloggen.</p>}</div>;
+  }
 
   useEffect(() => {
     if (!taRef.current) return;
@@ -183,8 +224,8 @@ export default function App() {
       clearLegacy();
       setRememberDraft(false); setDraftError(""); setDraftRestored(false);
       conversationOwner.current = ""; setRememberConversation(false); setStorageError("");
-      setLoggedIn(false); setConsentNeeded(false); setConsentError(""); setHistory([]); setConversations([]); setActiveId(null); setPrivacyConfirmed(false);
-      setInput(""); setPendingImg(null); setChatError(""); setLoading(false); setUploadingImg(false); setIdleSeconds(null); setLightMode(false);
+      setSettingsOpen(false); setLoggedIn(false); setConsentNeeded(false); setConsentError(""); setHistory([]); setConversations([]); setActiveId(null); setPrivacyConfirmed(false);
+      setInput(""); setPendingImg(null); setChatError(""); setChatStatus(""); setEditIndex(null); setCopyStatus(null); requestPending.current=false; setLoading(false); setUploadingImg(false); setIdleSeconds(null); setLightMode(false);
       setSessionNotice(reason === 'idle' ? 'Je gesprek is gesloten na 30 minuten zonder activiteit. Als je toegang hebt onthouden, kun je verdergaan op dit apparaat.' : reason === 'expired' ? 'Je sessie is verlopen. Log opnieuw in om verder te gaan.' : '');
     });
     clearLegacy();
@@ -261,8 +302,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (history.length) endRef.current?.scrollIntoView({ behavior: "smooth" });
-    else scrollRef.current?.scrollTo({ top: 0 });
+    if (history.length) { if(followLatest.current) endRef.current?.scrollIntoView({ behavior:"auto",block:"end"}); }
+    else {followLatest.current=true;scrollRef.current?.scrollTo({top:0});}
   }, [history, loading]);
 
   useEffect(() => {
@@ -302,20 +343,21 @@ export default function App() {
         if(draft.text) {
           if(!saved?.conversation || draft.id!==saved.conversation.id) { setActiveId(null); setHistory([]); }
           setInput(draft.text);
+          if(saved?.conversation && draft.id===saved.conversation.id && Number.isInteger(draft.editIndex) && draft.editIndex===lastUserIndex(saved.conversation.messages))setEditIndex(draft.editIndex);
           setDraftRestored("Je concept is teruggezet. Controleer het en verstuur het wanneer je klaar bent.");
         }
       }
     } catch { setStorageError("Lokaal bewaren is in deze browser niet beschikbaar."); }
   }
 
-  function storeDraft(value, id=activeId, force=false) {
+  function storeDraft(value, id=activeId, force=false, editing=editIndex) {
     if ((!rememberDraft&&!force)||!tabSession.token()||!storageKey.current)return;
     const seq=++draftWrite.current, owner=conversationOwner.current,key=storageKey.current;
-    writeEncrypted(sessionStorage,DRAFT_KEY,owner,key,{text:value,id},DRAFT_TTL,()=>seq===draftWrite.current&&storageKey.current===key)
+    writeEncrypted(sessionStorage,DRAFT_KEY,owner,key,{text:value,id,editIndex:editing},DRAFT_TTL,()=>seq===draftWrite.current&&storageKey.current===key)
       .catch(()=>setDraftError("Je concept kon niet worden bewaard."));
   }
-  function changeInput(value,id=activeId) {
-    setInput(value); setDraftRestored(false); setPrivacyConfirmed(false); storeDraft(value,id);
+  function changeInput(value,id=activeId,editing=editIndex) {
+    setInput(value); setDraftRestored(false); setChatError(""); setChatStatus(""); storeDraft(value,id,false,editing);
   }
   function toggleRememberDraft(enabled) {
     try {
@@ -351,7 +393,7 @@ export default function App() {
 
   function newConversation() {
     if (loading) return;
-    changeInput("", null);
+    changeInput("", null,null); setPrivacyConfirmed(false); setEditIndex(null); setCopyStatus(null);
     closeMobileMenu();
     const id = Date.now();
     const conv = { id, title: "Nieuw gesprek", date: new Date().toLocaleDateString("nl-NL"), messages: [] };
@@ -362,7 +404,7 @@ export default function App() {
   function deleteConversation(id) {
     if (loading) return;
     if (!window.confirm("Dit gesprek nu wissen?")) return;
-    if (activeId === id) { changeInput("", null); }
+    if (activeId === id) { changeInput("", null,null); setPrivacyConfirmed(false); setEditIndex(null); setCopyStatus(null); }
     const updated = conversations.filter(c => c.id !== id);
     saveConversations(updated);
     if (activeId === id) { setActiveId(updated[0]?.id || null); setHistory(updated[0]?.messages || []); }
@@ -370,8 +412,8 @@ export default function App() {
 
   function loadConversation(conv) {
     if (loading) return;
-    if (activeId !== conv.id) { changeInput("", conv.id); }
-    closeMobileMenu(); setActiveId(conv.id); setHistory(conv.messages || []); setPendingImg(null);
+    if (activeId !== conv.id) { changeInput("", conv.id,null); setPrivacyConfirmed(false); setEditIndex(null); setCopyStatus(null); }
+    followLatest.current=true; closeMobileMenu(); setActiveId(conv.id); setHistory(conv.messages || []); setPendingImg(null);
     if (conv.messages?.length) saveConversations(conversations, conv.id);
   }
 
@@ -386,14 +428,39 @@ export default function App() {
     saveConversations(updated, targetId);
   }
 
-  async function send() {
-    if (!tabSession.token()) return;
+  function editMessage(index) {
+    if(loading || requestPending.current || input.trim() || index!==lastUserIndex(history)) return;
+    if(typeof history[index]?.content!=="string")return;
+    setEditIndex(index);
+    changeInput(history[index].content,activeId,index);
+    taRef.current?.focus();
+  }
+
+  async function copyAnswer(text,index) {
+    const generation=sessionGeneration.current;
+    try {
+      if(!navigator.clipboard?.writeText) throw Error();
+      await navigator.clipboard.writeText(copyText(text));
+      if(generation!==sessionGeneration.current)return;
+      setCopyStatus({index,text:"Gekopieerd"});
+    } catch { if(generation===sessionGeneration.current) setCopyStatus({index,text:"Selecteer en kopieer de tekst handmatig."}); }
+    clearTimeout(copyTimer.current);
+    copyTimer.current=setTimeout(()=>setCopyStatus(null),2500);
+  }
+
+  async function send({regenerate=false}={}) {
+    if (!tabSession.token() || loading || requestPending.current) return;
+    if(regenerate && (input.trim() || editIndex!==null)) return;
     const generation = sessionGeneration.current;
     const msg = input.trim();
-    if ((!msg && !pendingImg) || loading) return;
-    if (!privacyConfirmed || privacyIssue([...history.slice(-9), {role:"user", content:msg}])) { setChatError(PRIVACY_MESSAGE); return; }
-    setPrivacyConfirmed(false);
-
+    const nh=prepareTurn(history,msg,{editIndex,regenerate});
+    if(!nh)return;
+    if(!privacyConfirmed || privacyIssue(nh.slice(-10))) {
+      setChatError(PRIVACY_MESSAGE);
+      setPrivacyConfirmed(false);
+      return;
+    }
+    requestPending.current=true;followLatest.current=true;
     let currentId = activeId;
     let currentConvs = conversations;
     if (!currentId) {
@@ -404,53 +471,40 @@ export default function App() {
       setActiveId(id); currentId = id;
     }
 
-    setChatError("");
-    // Houd het verzonden concept tijdelijk beschikbaar tot het antwoord compleet is.
-    // Bij herladen wordt het alleen teruggezet, nooit automatisch opnieuw verzonden.
-    storeDraft(input, currentId);
-    setDraftRestored(false);
-    setInput("");
-    if (taRef.current) taRef.current.style.height = "44px";
-
-    let userContent, displayContent;
-    if (pendingImg) {
-      userContent = [
-        { type: "image", source: { type: "base64", media_type: pendingImg.type, data: pendingImg.base64 } },
-        { type: "text", text: msg || "Analyseer dit bericht/screenshot." }
-      ];
-      displayContent = { text: msg || "Analyseer dit bericht/screenshot.", image: pendingImg.preview };
-    } else {
-      userContent = msg; displayContent = msg;
+    setChatError(""); setChatStatus(""); setCopyStatus(null);
+    if(!regenerate) {
+      storeDraft(input,currentId);
+      setDraftRestored(false); setInput("");
     }
-
-    const userMsg = { role: "user", content: userContent, display: displayContent };
-    const nh = [...history, userMsg];
     setHistory(nh); setPendingImg(null); setLoading(true);
     const controller = new AbortController();
     chatController.current = controller;
 
     try {
       const apiMessages = nh.slice(-10).map(({ role, content }) => ({ role, content }));
-      const res = await fetch("/api/chat", { method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json", Authorization: `Bearer ${tabSession.token()}` }, body: JSON.stringify({ messages: apiMessages, stream: true, privacyConfirmed: true }) });
-      if (generation !== sessionGeneration.current || !tabSession.token()) return;
-      if (res.status === 401) { tabSession.clear('expired'); return; }
-      const reply = await readCoachReply(res, text => {
-        if (generation !== sessionGeneration.current || !tabSession.token()) return;
-        setHistory([...nh, { role: "assistant", content: text }]);
-      }, meta => { if (meta?.light && generation === sessionGeneration.current) setLightMode(true); });
-      if (generation !== sessionGeneration.current || !tabSession.token()) return;
-      const newHistory = [...nh, { role: "assistant", content: reply }];
+      const res = await fetch("/api/chat", { method:"POST", signal:controller.signal, headers:{"Content-Type":"application/json",Authorization:`Bearer ${tabSession.token()}`},body:JSON.stringify({messages:apiMessages,stream:true,privacyConfirmed:true}) });
+      if(generation!==sessionGeneration.current||!tabSession.token())return;
+      if(res.status===401){tabSession.clear('expired');return;}
+      if(res.status===422)setPrivacyConfirmed(false);
+      const reply=await readCoachReply(res,text=>{
+        if(generation!==sessionGeneration.current||!tabSession.token()||controller.signal.aborted)return;
+        setHistory([...nh,{role:"assistant",content:text}]);
+      },meta=>{if(meta?.light&&generation===sessionGeneration.current)setLightMode(true);});
+      if(generation!==sessionGeneration.current||!tabSession.token())return;
+      if(controller.signal.aborted)throw new DOMException("Gestopt","AbortError");
+      const newHistory=[...nh,{role:"assistant",content:reply}];
       setHistory(newHistory);
-      updateCurrentConversation(newHistory, currentId, currentConvs);
-      storeDraft("", currentId);
-    } catch (e) {
-      if (generation !== sessionGeneration.current || !tabSession.token()) return;
+      updateCurrentConversation(newHistory,currentId,currentConvs);
+      if(!regenerate) {setEditIndex(null);storeDraft("",currentId,false,null);}
+    } catch(e) {
+      if(generation!==sessionGeneration.current||!tabSession.token())return;
       setHistory(history);
-      changeInput(msg, currentId);
-      if (pendingImg) setPendingImg(pendingImg);
-      setChatError(e.message || "Er ging iets mis. Probeer opnieuw.");
+      if(!regenerate)changeInput(msg,currentId);
+      if(controller.signal.aborted) setChatStatus(regenerate?"Nieuw antwoord gestopt. Je vorige antwoord blijft staan.":"Antwoord gestopt. Je bericht staat weer klaar in het tekstvak.");
+      else setChatError(e.message||"Er ging iets mis. Probeer opnieuw.");
+    } finally {
+      if(generation===sessionGeneration.current){requestPending.current=false;chatController.current=null;setLoading(false);}
     }
-    if (generation === sessionGeneration.current) setLoading(false);
   }
 
   async function answerConsent(choice) {
@@ -499,7 +553,7 @@ export default function App() {
       const id = Date.now();
       const first = restored.find(m => m.role === "user")?.content || "Eerder gesprek";
       const conv = { id, title: "Vervolg: " + first.slice(0, 35) + (first.length > 35 ? "..." : ""), date: new Date().toLocaleDateString("nl-NL"), messages: restored };
-      changeInput("", id); saveConversations([conv, ...conversations], id); setActiveId(id); setHistory(restored); closeMobileMenu();
+      changeInput("", id,null); setPrivacyConfirmed(false); setEditIndex(null); saveConversations([conv, ...conversations], id); setActiveId(id); setHistory(restored); closeMobileMenu();
     };
     reader.readAsText(file, "utf-8");
   }
@@ -544,8 +598,11 @@ export default function App() {
           {image && <img src={image} alt="bijlage" style={{ maxWidth: "180px", maxHeight: "120px", border: "1px solid #eee", display: "block", marginBottom: "8px", borderRadius: "4px" }} />}
           {isUser ? <span>{text}</span> : <div className="coach-answer" dangerouslySetInnerHTML={{ __html: md(typeof m.content === "string" ? m.content : text) }} />}
         </div>
-        {!isUser && !(loading && i === history.length - 1) && <button type="button" style={{ ...g.ghostBtn, marginTop: "6px", fontSize: "10px", padding: "4px 8px" }}
-          onClick={() => navigator.clipboard?.writeText(typeof m.content === "string" ? m.content : text).then(() => alert("Antwoord gekopieerd."), () => alert("Kopiëren lukt niet. Selecteer de tekst en kopieer handmatig."))}>Kopieer antwoord</button>}
+        {!loading && <div className="message-actions">
+          {!isUser && <button className="small-action" type="button" onClick={()=>copyAnswer(text,i)}>⧉ {copyStatus?.index===i?copyStatus.text:"Kopieer antwoord"}</button>}
+          {!isUser && i===history.length-1 && <button className="small-action" type="button" disabled={!privacyConfirmed||!!input.trim()||editIndex!==null} onClick={()=>send({regenerate:true})}>↻ Nieuw antwoord</button>}
+          {isUser && i===lastUserIndex(history) && <button className="small-action" type="button" disabled={!!input.trim()} onClick={()=>editMessage(i)}>✎ Bewerken</button>}
+        </div>}
       </div>
     );
   }
@@ -562,15 +619,27 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
 @keyframes bounce{0%,80%,100%{transform:translateY(0)}40%{transform:translateY(-6px)}}
 .reply-paragraph + .reply-paragraph{margin-top:7px}.reply-heading{display:inline-block;font-size:14px;line-height:1.5}.reply-paragraph:empty{display:none}
 .menu-backdrop{display:none}
+.header-actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.small-action{border:0;background:transparent;color:var(--tekst-meta,#6b5344);font-size:12px;padding:8px 6px;min-height:36px;font-family:inherit;text-align:left;cursor:pointer;border-radius:8px}
+.message-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:3px;align-items:center}
+.composer-controls{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:5px}
+.send-control{background:#6B5344!important;color:white;border:1px solid #6B5344;padding:9px 16px;border-radius:12px;min-height:44px;font-weight:600;cursor:pointer}
+.privacy-check{display:flex;align-items:center;gap:8px;font-size:12px;line-height:1.4;margin-top:7px;color:#5a4e48}
+.privacy-check input,.composer-options input{width:18px;height:18px;flex-shrink:0}
+.privacy-reminder,.composer-footer,.composer-status{font-size:11px;line-height:1.45;color:#796961;margin:5px 0}
+.composer-options{display:grid;gap:8px;font-size:12px;line-height:1.45;max-height:180px;overflow:auto;background:#fffcf8;border:1px solid #eae3d2;border-radius:12px;padding:10px;margin-top:7px;color:#5a4e48}
+.composer-options label{display:flex;align-items:center;gap:8px}
+.install-control{padding:8px 16px;max-width:560px;margin:0 auto;width:100%}.install-help{font-size:12px;line-height:1.55;color:#5a4e48;margin:5px 0}
+
 @media(max-width:720px){
 .hdr-bar{padding:12px max(14px,env(safe-area-inset-right)) 12px max(14px,env(safe-area-inset-left))!important}.hdr-brand{flex:1 1 180px;flex-wrap:wrap;gap:8px!important}
 .hdr-sub{font-size:9px!important;white-space:normal!important;overflow-wrap:anywhere}.hdr-divider{display:none!important}
-.brand-logo{height:32px!important}.hdr-bar>button{padding:8px!important;font-size:9px!important}
+.brand-logo{height:32px!important}.header-actions button{padding:7px 10px!important;font-size:11px!important;min-height:36px}.desktop-logout{display:none!important}.hdr-brand{flex:1 1 auto!important;flex-wrap:nowrap!important}.hdr-sub{display:none!important}
 .chat-sidebar{position:absolute;inset:0 auto 0 0;z-index:20;width:min(280px,85vw)!important;min-width:0!important}
 .menu-backdrop{display:block;position:absolute;inset:0;background:rgba(28,20,16,.22);border:0;z-index:19}
 .chat-messages{padding:24px 18px!important}.welcome{padding:0 0 18px!important}
 .welcome h2{font-size:34px!important}.quick-choices{grid-template-columns:1fr!important;gap:8px!important}.quick-card{padding:14px!important}
-.composer{padding:14px max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))!important}input,textarea,select{font-size:16px!important}
+.composer{padding:8px max(12px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))!important}.composer-options{max-height:110px}.privacy-reminder{font-size:10px}.composer-footer{font-size:10px}.message-actions button{min-height:44px}.chat-messages{padding-bottom:12px!important}input,textarea,select{font-size:16px!important}
 .composer button{flex-shrink:0}.composer-hints>span{min-width:0;overflow-wrap:anywhere}
 .composer-hints{flex-direction:column;gap:5px}.keyboard-hint{display:none}
 }
@@ -582,6 +651,7 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
     <div style={{ ...g.page, overflowY: "auto" }}>
       <style>{CSS}</style>
       <BrandHeader />
+      {installControl()}
       <EmailLogin api={api} styles={g} notice={sessionNotice} onLogin={async data => { setChecking(true); setSessionNotice(""); const generation=sessionGeneration.current; await restoreConversation(data); if(generation===sessionGeneration.current&&tabSession.token()){ setConsentNeeded(data?.consentAnswered === false); setLoggedIn(true); } setChecking(false); }} />
     </div>
   );
@@ -596,9 +666,9 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
   return (
     <div style={g.page}>
       <style>{CSS}</style>
-      <BrandHeader loggedIn sidebarOpen={sidebarOpen} onMenu={() => setSidebarOpen(open => !open)} onLogout={logout} />
+      <BrandHeader loggedIn sidebarOpen={sidebarOpen} onMenu={() => setSidebarOpen(open => !open)} onLogout={logout} onNew={newConversation} loading={loading} />
       {idleSeconds !== null && <div role="alert" style={{ padding: "12px 18px", background: C.light, borderBottom: `1px solid ${C.border}`, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px" }}>
-        <span>Je wordt over {idleSeconds} seconden automatisch uitgelogd. Niet-verstuurde tekst wordt gewist.</span>
+        <span>Je wordt over {idleSeconds} seconden automatisch uitgelogd. Niet-bewaarde tekst verdwijnt.</span>
         <button style={g.ghostBtn} onClick={() => { if (tabSession.touch()) setIdleSeconds(null); }}>Ingelogd blijven</button>
         <button style={g.ghostBtn} onClick={logout}>Nu uitloggen</button>
       </div>}
@@ -616,12 +686,14 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
               <div style={g.convDate}>{conv.date} <button type="button" disabled={loading} aria-label="Gesprek verwijderen" onClick={e => { e.stopPropagation(); deleteConversation(conv.id); }} style={{ border: "none", background: "transparent", color: C.muted, cursor: "pointer", float: "right" }}>Verwijder</button></div>
             </div>
           ))}
+          {installControl()}
+          <button type="button" className="small-action" onClick={logout} disabled={loading}>Uitloggen</button>
           <CrisisNote style={{ padding: "20px 16px 14px", marginTop: "auto", fontSize: "11px", lineHeight: 1.65, borderTop: `1px solid ${K.kleur.randStructuur}` }} />
           <AccountLinks style={{ padding: "0 16px 20px" }} />
         </aside>}
 
         <main style={g.mainArea}>
-          <div ref={scrollRef} style={{ flex: 1, minHeight: 0, overflowY: "auto", display: history.length ? "block" : "none" }}>
+          <div ref={scrollRef} onScroll={e=>{const el=e.currentTarget;followLatest.current=el.scrollHeight-el.scrollTop-el.clientHeight<100;}} style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "block" }}>
             <div className="chat-messages" style={g.msgs}>
               {history.map((m, i) => renderMessage(m, i))}
               {loading && history[history.length - 1]?.role !== "assistant" && (
@@ -631,16 +703,11 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
                 </div>
               )}
               <div ref={endRef} />
-            </div>
-          </div>
-
-          <div style={{ ...g.inputBarOuter, ...(history.length === 0 ? { borderTop: "none", overflowY: "auto", flex: 1, paddingTop: "28px" } : {}) }}>
-            <div className="composer" style={g.inputBar}>
               {history.length === 0 && <div className="welcome" style={g.emptyWrap}>
                 <h2 style={g.emptyH}>Wat houdt je nu bezig?</h2>
                 <p style={g.emptyP}>Kies waar je mee aan de slag wilt, of typ direct je situatie in het tekstvak.</p>
                 <div className="quick-choices" style={g.quickBtns}>{QUICK_CHOICES.map(q => (
-                  <button type="button" className="quick-card" disabled={loading} key={q.title} style={{ ...g.quickBtn, background: q.tint, border: `1px solid ${q.edge}`, borderLeft: `4px solid ${q.edge}` }} onClick={() => { changeInput(q.draft); setTimeout(() => { const t = taRef.current; if (t) { t.focus(); t.setSelectionRange(q.draft.length, q.draft.length); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 120) + "px"; } }, 0); }}>
+                  <button type="button" className="quick-card" disabled={loading||!!input.trim()} key={q.title} style={{ ...g.quickBtn, background: q.tint, border: `1px solid ${q.edge}`, borderLeft: `4px solid ${q.edge}` }} onClick={() => { changeInput(q.draft); setTimeout(() => { const t = taRef.current; if (t) { t.focus(); t.setSelectionRange(q.draft.length, q.draft.length); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 120) + "px"; } }, 0); }}>
                     <span style={g.quickTitle}>{q.title}</span>
                     <span style={g.quickDetail}>{q.detail}</span>
                   </button>
@@ -653,24 +720,36 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
                 <p style={{ ...g.emptyP, fontSize: "12px", color: C.muted, marginTop: "14px" }}>Je praat met een AI-coach, niet met een mens; dit is geen juridisch, therapeutisch of medisch advies. Je kunt een geanonimiseerd gesprek zelf downloaden. Bewaar dit alleen op een veilig eigen apparaat.</p>
                 {!sidebarOpen && <CrisisNote style={{ marginTop: "14px", maxWidth: "560px", fontSize: "12px" }} />}
               </div>}
+            </div>
+          </div>
+          <div style={g.inputBarOuter}>
+            <div className="composer" style={g.inputBar}>
               {lightMode && <p role="status" style={{ fontSize: "12px", color: K.kleur.tekstZacht, lineHeight: 1.5, margin: "0 0 8px" }}>Je hebt vandaag je berichten met de uitgebreide coach gebruikt. De coach helpt je verder in een lichtere versie. Morgen staat de uitgebreide coach weer voor je klaar.</p>}
-              {chatError && <p role="alert" style={g.err}>{chatError} Je bericht staat nog klaar om opnieuw te versturen.</p>}
+              {chatError && <p role="alert" style={g.err}>{chatError}</p>}{chatStatus && <p role="status" className="composer-status">{chatStatus}</p>}
               {draftRestored && <p role="status" style={{ fontSize: "13px", color: K.kleur.tekstZacht, margin: "0 0 8px" }}>{draftRestored}</p>}
-              <textarea aria-label="Jouw bericht" ref={taRef} style={{ ...g.chatTa, ...(history.length === 0 ? { minHeight: "110px" } : {}) }} value={input} readOnly={loading}
+              {editIndex!==null && <p className="composer-status">Je bewerkt je laatste bericht. <button className="small-action" type="button" disabled={loading} onClick={()=>{setEditIndex(null);changeInput("",activeId,null);}}>Annuleren</button></p>}
+              <textarea aria-label="Jouw bericht" ref={taRef} style={{ ...g.chatTa, borderRadius:"14px" }} value={input} readOnly={loading}
                 onChange={e => { changeInput(e.target.value); if (taRef.current) { taRef.current.style.height = "auto"; taRef.current.style.height = Math.min(taRef.current.scrollHeight, 120) + "px"; } }}
                 enterKeyHint="enter"
-                placeholder="Beschrijf de situatie in algemene woorden, zonder herkenbare details…" rows={1} />
-              <label style={{display:"flex", gap:"8px", marginTop:"8px", fontSize:"12px", color:C.muted}}><input type="checkbox" checked={privacyConfirmed} disabled={loading} onChange={e => setPrivacyConfirmed(e.target.checked)} /> Ik heb namen, herkenbare details en gevoelige gegevens verwijderd (ook die van mezelf en mijn kind).</label>
-              <div style={{ ...g.inputRow, flexWrap: "wrap", justifyContent: history.length > 0 ? "space-between" : "flex-end" }}>
-                {history.length > 0 && <button type="button" style={g.attachBtn(false)} onClick={downloadConversation} disabled={loading} title="Sla dit gesprek op als bestand op je eigen apparaat">↓ Gesprek downloaden</button>}
-                <button type="button" aria-label="Bericht versturen" style={g.sendBtn(loading || !privacyConfirmed || (!input.trim() && !pendingImg))} onClick={send} disabled={loading || !privacyConfirmed || (!input.trim() && !pendingImg)}>Versturen →</button>
+                placeholder="Vertel me wat er speelt…" rows={1} />
+              {!privacyConfirmed && <label className="privacy-check"><input type="checkbox" checked={privacyConfirmed} disabled={loading} onChange={e=>setPrivacyConfirmed(e.target.checked)} /> Ik deel in dit gesprek geen herkenbare of gevoelige gegevens.</label>}
+              {privacyConfirmed && <p className="privacy-reminder">Laat namen en gevoelige details weg. Met versturen of een nieuw antwoord bevestig je dit opnieuw.</p>}
+              <div className="composer-controls">
+                <button type="button" className="small-action" aria-expanded={settingsOpen} onClick={()=>setSettingsOpen(open=>!open)}>⚙ Bewaren &amp; opties</button>
+                {loading ? <button type="button" className="send-control" onClick={()=>chatController.current?.abort()}>■ Stop</button> : <button type="button" aria-label="Bericht versturen" className="send-control" onClick={()=>send()} disabled={!privacyConfirmed||!input.trim()}>{editIndex!==null?"Opnieuw versturen":"Versturen"} ↑</button>}
               </div>
-              {storageReady&&<div style={{display:"grid",gap:"6px",fontSize:"12px",color:C.muted,marginTop:"8px"}}><label><input type="checkbox" checked={rememberDraft} disabled={loading} onChange={e=>toggleRememberDraft(e.target.checked)} /> Bewaar mijn concept tijdens het wisselen van apps (30 min)</label>{!sidebarOpen&&<label><input type="checkbox" checked={rememberConversation} disabled={loading} onChange={e=>toggleRememberConversation(e.target.checked)} /> Onthoud mijn laatste gesprek (30 dagen)</label>}<span>Alleen op je eigen beveiligde apparaat. Versleuteld in deze browser; je kunt beide opties uitzetten om te wissen.</span>{draftError&&<span role="alert">{draftError}</span>}{!sidebarOpen&&storageError&&<span role="alert">{storageError}</span>}</div>}
-              <p id="dictation-hint" style={{ fontSize: "11px", color: C.muted, lineHeight: 1.5, margin: "8px 0 0" }}>Wil je inspreken? Gebruik het microfoontje van je eigen toetsenbord, als dit lokaal werkt. Controleer de tekst vóór versturen. De Bot ontvangt geen audio.</p>
-              <div className="composer-hints" style={{ display: "flex", justifyContent: "space-between", gap: "18px", marginTop: "10px", lineHeight: 1.6 }}>
-                <span className="keyboard-hint" style={{ fontSize: "10px", color: C.muted }}>Enter voor een nieuwe regel</span>
-                <span style={{ fontSize: "10px", color: C.muted }}>AI-coach, geen mens · Maak namen en andere herkenbare details onleesbaar vóór je iets deelt</span>
-              </div>
+              {settingsOpen && <div className="composer-options">
+                {storageReady && <>
+                  <label><input type="checkbox" checked={rememberDraft} disabled={loading} onChange={e=>toggleRememberDraft(e.target.checked)} /> Bewaar mijn concept (30 minuten)</label>
+                  <label><input type="checkbox" checked={rememberConversation} disabled={loading} onChange={e=>toggleRememberConversation(e.target.checked)} /> Onthoud mijn laatste gesprek (30 dagen)</label>
+                  <span>Versleuteld op dit privéapparaat. Uitzetten wist de lokale kopie.</span>
+                </>}
+                <span>Inspreken? Gebruik het microfoontje van je eigen toetsenbord als dit lokaal werkt. De Bot ontvangt geen audio.</span>
+                {history.length>0&&<button type="button" className="small-action" onClick={downloadConversation} disabled={loading}>↓ Gesprek downloaden</button>}
+                <button className="small-action" type="button" onClick={()=>setPrivacyConfirmed(false)} disabled={loading}>Privacybevestiging opnieuw tonen</button>
+              </div>}
+              {draftError&&<span role="alert" className="composer-status">{draftError}</span>}{storageError&&<span role="alert" className="composer-status">{storageError}</span>}
+              <p className="composer-footer">AI-coach · geen juridisch of medisch advies <span className="keyboard-hint"> · Enter voor nieuwe regel</span></p>
             </div>
           </div>
         </main>
