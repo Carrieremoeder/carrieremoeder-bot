@@ -18,8 +18,9 @@ export default function AccountLinks({ style }) {
     </span>)}
     <details style={{ marginTop: '6px' }}>
       <summary>Privacy bij het bewaren van een gesprek</summary>
-      <p>Je kunt ervoor kiezen je laatste gesprek in deze browser te bewaren om later verder te gaan. De browser bewaart alleen de tekst van dat gesprek en een code om het aan je account te koppelen. De lokale kopie van het gesprek wordt niet naar een opslagserver gestuurd. Als je een nieuw bericht verstuurt, verwerkt de coach je bericht en de recente gesprekstekst om te antwoorden.</p>
-      <p>De keuze staat standaard uit. Gebruik ze alleen op je eigen apparaat. Je kunt de lokale kopie wissen via het gesprekkenmenu, door uit te loggen of door de sitegegevens van de Bot te wissen. Na 30 dagen zonder update van de lokale kopie vervalt die en wordt ze bij het volgende bezoek verwijderd.</p>
+      <p>De Bot bewaart gesprekken en concepten voorlopig niet meer in de browseropslag. Zolang dit tabblad open is kun je verdergaan; bij herladen, sluiten of uitloggen kan tekst verdwijnen. Wij houden geen centraal gespreksarchief bij. Bij een nieuw bericht verwerkt de coach de gecontroleerde tekst en beperkte recente context om te antwoorden.</p>
+      <p>Verwijder namen, herkenbare details en gevoelige gegevens vóór je iets deelt. Je kunt zelf een geanonimiseerd gesprek downloaden; bewaar het uitsluitend op een eigen beveiligd apparaat. Oude browserkopieën worden bij het openen waar mogelijk gewist; je kunt ook de sitegegevens van de Bot wissen.</p>
+      <p><a href="https://www.meestermasha.nl/dpia-bot" target="_blank" rel="noopener" style={link}>Openbare DPIA</a></p>
     </details>
   </nav>;
 }
