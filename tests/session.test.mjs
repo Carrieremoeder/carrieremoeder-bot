@@ -154,28 +154,29 @@ test('login via Systeme.io: link only for tagged contacts, no passwords, session
   assert.equal((await call({ action: 'login', code: 'TEST-1234', password: 'geheim123' })).code, 400);
 });
 
-test('blijf ingelogd: 30 dagen geldig, gewone sessie blijft 30 minuten, inloglink 24 uur', async () => {
+test('langdurig ingelogd uitgeschakeld; sessie 30 minuten, link 1 uur', async () => {
   const { setSession: set, currentSession, createLoginToken, readLoginToken } = await import('../lib/security.js');
   const res = { setHeader() {} };
   const long = set(res, 'SIO-5', true);
-  assert.deepEqual(currentSession({ headers: { authorization: `Bearer ${long}` } }), { code: 'SIO-5', remember: true });
+  assert.equal(currentSession({ headers: { authorization: `Bearer ${long}` } }).remember, false);
   const short = set(res, 'SIO-5');
-  assert.deepEqual(currentSession({ headers: { authorization: `Bearer ${short}` } }), { code: 'SIO-5', remember: false });
+  assert.equal(currentSession({ headers: { authorization: `Bearer ${short}` } }).remember, false);
   const now = Date.now();
   const link = createLoginToken(7, now, true);
-  assert.equal(readLoginToken(link, now + 23 * 3600 * 1000).remember, true);
+  assert.equal(readLoginToken(link, now + 30 * 60 * 1000).remember, false);
+  assert.equal(readLoginToken(link, now + 61*60*1000), null);
   assert.equal(readLoginToken(link, now + 25 * 3600 * 1000), null);
   assert.equal(readLoginToken(createLoginToken(7, now), now).remember, false);
 });
 
-test('onthouden sessie in de browser overleeft een nieuw tabblad, gewone niet', async () => {
+test('geen sessie overleeft een nieuw tabblad', async () => {
   const { createTabSession } = await import('../src/browserSession.js');
   const mem = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) }; };
   const local = mem();
   const a = createTabSession({ storage: mem(), persistentStorage: local, navigationType: 'navigate' });
   a.start('tok', true);
   const b = createTabSession({ storage: mem(), persistentStorage: local, navigationType: 'navigate' });
-  assert.equal(b.token(), 'tok');
+  assert.equal(b.token(), '');
   b.clear();
   const c = createTabSession({ storage: mem(), persistentStorage: local, navigationType: 'navigate' });
   assert.equal(c.token(), '');

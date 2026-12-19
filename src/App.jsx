@@ -1,3 +1,4 @@
+import { privacyIssue, PRIVACY_MESSAGE } from "../lib/privacyGuard.js";
 import { clearLocalConversation, readLocalConversation, saveLocalConversation } from "./localConversation.js";
 import { readCoachReply } from "../lib/coachStream.js";
 import * as K from "./designTokens.js";
@@ -98,22 +99,17 @@ function CrisisNote({ style }) {
 }
 
 function ConsentScreen({ styles: g, onAnswer, onLogout, saving, error }) {
-  const [checked, setChecked] = useState(false);
   const link = { color: K.kleur.tekst, textDecoration: "underline", textUnderlineOffset: "3px" };
   return <div style={{ ...g.loginWrap, maxWidth: "560px", margin: "40px auto" }}>
     <h1 style={{ ...g.loginH, fontSize: "32px" }}>Voordat je begint</h1>
     <div style={{ fontSize: "14px", lineHeight: 1.75, color: K.kleur.tekstZacht }}>
       <p style={{ margin: "0 0 12px" }}><strong>Je praat met een AI-coach.</strong> De Bot is een computerprogramma, geen mens. AI kan fouten maken. De Bot geeft geen juridisch, therapeutisch, psychologisch of medisch advies; jij beslist zelf wat je met een antwoord doet.</p>
-      <p style={{ margin: "0 0 12px" }}><strong>Je gesprekken worden niet bewaard.</strong> Je tekst wordt alleen gebruikt om het antwoord te maken. Wil je een gesprek houden, dan kun je het zelf downloaden.</p>
+      <p style={{ margin: "0 0 12px" }}><strong>Wij houden geen centraal gespreksarchief bij.</strong> Je tekst wordt verwerkt om het antwoord te maken; technische verwerking bij leveranciers blijft mogelijk. Wil je een gesprek houden, dan kun je het zelf downloaden.</p>
       <p style={{ margin: "0 0 12px" }}><strong>Deel zo min mogelijk.</strong> Vervang namen door bijvoorbeeld "mijn ex" of "onze zoon" en laat adressen, scholen en telefoonnummers weg. Deel geen gevoelige gegevens over je ex, je kinderen of anderen.</p>
-      <p style={{ margin: "0 0 16px" }}><strong>Gevoelige gegevens over jezelf.</strong> De Bot vraagt hier nooit om. Deel je toch iets gevoeligs over jezelf, bijvoorbeeld over je gezondheid, dan mag de Bot dat alleen gebruiken met jouw toestemming. Je kunt de Bot ook zonder deze toestemming gebruiken; deel dan geen gevoelige gegevens over jezelf. Je kunt je keuze altijd wijzigen via info@meestermasha.nl.</p>
+      <p>Deel ook geen gevoelige gegevens over jezelf. De tekstcontrole is een hulpmiddel en herkent niet alle persoonsgegevens.</p>
     </div>
-    <label style={{ display: "flex", gap: "10px", alignItems: "flex-start", fontSize: "13px", lineHeight: 1.6, color: K.kleur.tekst, margin: "0 0 16px", cursor: "pointer" }}>
-      <input type="checkbox" checked={checked} onChange={e => setChecked(e.target.checked)} disabled={saving} style={{ marginTop: "4px", accentColor: K.kleur.tekst }} />
-      <span>Ik geef toestemming dat de Bot gevoelige gegevens die ik zelf over mijzelf deel, gebruikt om mij te coachen. Ze worden niet bewaard.</span>
-    </label>
     {error && <p role="alert" style={g.err}>{error}</p>}
-    <button type="button" style={{ ...g.btnP, width: "100%" }} disabled={saving} onClick={() => onAnswer(checked)}>{saving ? "Even wachten…" : checked ? "Akkoord, ga verder →" : "Verder zonder toestemming →"}</button>
+    <button type="button" style={{ ...g.btnP, width: "100%" }} disabled={saving} onClick={() => onAnswer(false)}>{saving ? "Even wachten…" : "Verder →"}</button>
     <p style={{ fontSize: "12px", color: K.kleur.tekstMeta, marginTop: "14px", lineHeight: 1.7 }}>
       Lees ook de <a href={PRIVACY_URL} target="_blank" rel="noopener" style={link}>privacyverklaring</a> en de <a href={TERMS_URL} target="_blank" rel="noopener" style={link}>gebruiksvoorwaarden</a>.
     </p>
@@ -123,7 +119,7 @@ function ConsentScreen({ styles: g, onAnswer, onLogout, saving, error }) {
 }
 
 const QUICK_CHOICES = [
-  { tint: "#F3ECE1", edge: "#D9CBB4", title: "Ik heb een bericht van mijn ex ontvangen", detail: "Kopieer het bericht (in WhatsApp: lang drukken → Kopiëren) en vervang namen door bijvoorbeeld \"mijn ex\".", draft: "Ik heb dit bericht van mijn ex ontvangen: " },
+  { tint: "#F3ECE1", edge: "#D9CBB4", title: "Ik heb een bericht van mijn ex ontvangen", detail: "Vat het bericht zonder herkenbare details samen en gebruik bijvoorbeeld \"mijn ex\".", draft: "Ik heb dit bericht van mijn ex ontvangen: " },
   { tint: "#F3E9E4", edge: "#D9C3B8", title: "Ik wil zelf een bericht aan mijn ex sturen", detail: "Vind woorden die duidelijk zijn en bij jouw grenzen passen.", draft: "Ik wil zelf een bericht aan mijn ex sturen. Dit wil ik duidelijk maken: " },
   { tint: "#ECEEE6", edge: "#C8CEBD", title: "Ik wil een gesprek voorbereiden", detail: "Bereid een gesprek met je ex voor, zodat je rustig en met regie het gesprek ingaat.", draft: "Ik wil een gesprek met mijn ex voorbereiden. Het gesprek gaat over: " }
 ];
@@ -166,6 +162,7 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 720);
   const [chatError, setChatError] = useState("");
+  const [privacyConfirmed, setPrivacyConfirmed] = useState(false);
   const [pendingImg, setPendingImg] = useState(null);
   const [uploadingImg, setUploadingImg] = useState(false);
   const [sessionNotice, setSessionNotice] = useState("");
@@ -191,13 +188,14 @@ export default function App() {
       sessionGeneration.current += 1;
       chatController.current?.abort();
       imageReader.current?.abort();
-      try { clearDraft(); } catch {}
+      try { clearDraft(); localStorage.removeItem("cm-bot-last-conversation-v1"); } catch {}
       setRememberDraft(false); setDraftError(""); setDraftRestored(false);
       conversationOwner.current = ""; setRememberConversation(false); setStorageError("");
-      setLoggedIn(false); setConsentNeeded(false); setConsentError(""); setHistory([]); setConversations([]); setActiveId(null);
+      setLoggedIn(false); setConsentNeeded(false); setConsentError(""); setHistory([]); setConversations([]); setActiveId(null); setPrivacyConfirmed(false);
       setInput(""); setPendingImg(null); setChatError(""); setLoading(false); setUploadingImg(false); setIdleSeconds(null); setLightMode(false);
       setSessionNotice(reason === 'idle' ? 'Je bent automatisch uitgelogd na 30 minuten zonder activiteit. Log opnieuw in om verder te gaan.' : reason === 'expired' ? 'Je sessie is verlopen. Log opnieuw in om verder te gaan.' : '');
     });
+    try { localStorage.removeItem("cm-bot-last-conversation-v1"); clearDraft(); } catch {}
     let cancelled = false;
     if (readAuthReturn(window.location).loginToken) {
       tabSession.clear();
@@ -294,33 +292,7 @@ export default function App() {
 
   function restoreConversation(data) {
     conversationOwner.current = data.conversationOwner || "";
-    let savedConversation = null;
-    try {
-      const saved = readLocalConversation();
-      if (conversationOwner.current && saved?.owner === conversationOwner.current) {
-        setRememberConversation(true);
-        savedConversation = saved.conversation;
-        if (savedConversation) {
-          setConversations([savedConversation]);
-          setActiveId(savedConversation.id);
-          setHistory(savedConversation.messages);
-        }
-      }
-    } catch { setStorageError("Gesprekken bewaren is in deze browser niet beschikbaar."); }
-    try {
-      const draft = readDraft(conversationOwner.current);
-      if (draft) {
-        setRememberDraft(true);
-        if (draft.text) {
-          // Nooit een concept aan de verkeerde gesprekscontext koppelen.
-          if (!savedConversation || draft.id !== savedConversation.id) {
-            setActiveId(null); setHistory([]);
-          }
-          setInput(draft.text);
-          setDraftRestored(draft.id && (!savedConversation || draft.id !== savedConversation.id) ? "Je concept is teruggezet. De eerdere gesprekscontext is niet beschikbaar; voeg die zo nodig toe vóór versturen." : "Je concept is teruggezet. Controleer het en verstuur het wanneer je klaar bent.");
-        }
-      }
-    } catch { setDraftError("Concept bewaren is in deze browser niet beschikbaar."); }
+    try { localStorage.removeItem("cm-bot-last-conversation-v1"); clearDraft(); } catch {}
   }
 
   function storeDraft(value, id = activeId) {
@@ -331,6 +303,7 @@ export default function App() {
 
   function changeInput(value, id = activeId) {
     setInput(value); setDraftRestored(false);
+    setPrivacyConfirmed(false);
     storeDraft(value, id);
   }
 
@@ -416,6 +389,8 @@ export default function App() {
     const generation = sessionGeneration.current;
     const msg = input.trim();
     if ((!msg && !pendingImg) || loading) return;
+    if (!privacyConfirmed || privacyIssue([...history.slice(-9), {role:"user", content:msg}])) { setChatError(PRIVACY_MESSAGE); return; }
+    setPrivacyConfirmed(false);
 
     let currentId = activeId;
     let currentConvs = conversations;
@@ -454,7 +429,7 @@ export default function App() {
 
     try {
       const apiMessages = nh.slice(-10).map(({ role, content }) => ({ role, content }));
-      const res = await fetch("/api/chat", { method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json", Authorization: `Bearer ${tabSession.token()}` }, body: JSON.stringify({ messages: apiMessages, stream: true }) });
+      const res = await fetch("/api/chat", { method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json", Authorization: `Bearer ${tabSession.token()}` }, body: JSON.stringify({ messages: apiMessages, stream: true, privacyConfirmed: true }) });
       if (generation !== sessionGeneration.current || !tabSession.token()) return;
       if (res.status === 401) { tabSession.clear('expired'); return; }
       const reply = await readCoachReply(res, text => {
@@ -486,7 +461,7 @@ export default function App() {
   function logout() {
     let notice = "";
     try { clearDraft(); } catch { notice = "De browser kon het concept niet wissen. Wis de sitegegevens van de Bot in je browser."; }
-    try { clearLocalConversation(conversationOwner.current); }
+    try { localStorage.removeItem("cm-bot-last-conversation-v1"); }
     catch {
       notice = "De browser kon het bewaarde gesprek niet wissen. Wis de sitegegevens van de Bot in je browser.";
     }
@@ -572,7 +547,7 @@ export default function App() {
     );
   }
 
-  const CSS = `@import url("https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400;500&family=Inter:wght@400;500;600;700&display=swap");
+  const CSS = `
 ${K.TOKENS_CSS}
 *{box-sizing:border-box}html,body,#root{width:100%;min-width:0;margin:0}html{-webkit-text-size-adjust:100%;text-size-adjust:100%}body{background:var(--vlak-pagina)}
 .hdr-brand{max-width:100%}.brand-logo{max-width:100%;object-fit:contain}.coach-answer{min-width:0;max-width:100%;overflow-wrap:anywhere}
@@ -630,15 +605,7 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
         {sidebarOpen && <aside id="gesprekkenmenu" aria-label="Gesprekken" className="chat-sidebar" style={g.sidebar}>
           <button style={g.newBtn} disabled={loading} onClick={newConversation}>+ Nieuw gesprek</button>
           <div style={g.sideHeader}>Gesprekken</div>
-          <div style={{ padding: "0 16px 14px", fontSize: "12px", lineHeight: 1.6 }}>
-            {conversationOwner.current && <label style={{ display: "block" }}>
-              <input type="checkbox" checked={rememberConversation} disabled={loading} onChange={event => toggleRememberConversation(event.target.checked)} />
-              {" "}Onthoud mijn laatste gesprek op dit apparaat
-            </label>}
-            <p style={{ color: C.muted }}>Hervat je laatst geopende of bijgewerkte gesprek op dit apparaat. De lokale kopie vervalt na 30 dagen zonder update en wordt gewist als je uitlogt.</p>
-            {rememberConversation && <button type="button" style={g.ghostBtn} disabled={loading} onClick={() => toggleRememberConversation(false)}>Wis lokaal bewaard gesprek</button>}
-            {storageError && <p role="status">{storageError}</p>}
-          </div>
+          <p style={{ fontSize:"12px", color:C.muted, padding:"0 16px" }}>Gesprekken blijven alleen in dit geopende tabblad. Bij uitloggen of herladen kunnen ze verdwijnen.</p>
           {conversations.length === 0 && <div style={{ padding: "10px 16px", fontSize: "12px", color: C.muted }}>Nog geen gesprekken</div>}
           {conversations.map(conv => (
             <div key={conv.id} style={g.convItem(conv.id === activeId)}>
@@ -680,7 +647,7 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
                   <button type="button" onClick={() => fileRef.current?.click()} style={{ background: "none", border: "none", padding: 0, color: C.dark, textDecoration: "underline", textUnderlineOffset: "3px", cursor: "pointer", fontSize: "13px" }}>Verder met een eerder gesprek</button>
                   {" "}· open een eerder gedownload gespreksbestand.
                 </p>
-                <p style={{ ...g.emptyP, fontSize: "12px", color: C.muted, marginTop: "14px" }}>Je praat met een AI-coach, niet met een mens; dit is geen juridisch, therapeutisch of medisch advies. Je kunt je gesprek downloaden of ervoor kiezen je laatste gesprek in deze browser te bewaren.</p>
+                <p style={{ ...g.emptyP, fontSize: "12px", color: C.muted, marginTop: "14px" }}>Je praat met een AI-coach, niet met een mens; dit is geen juridisch, therapeutisch of medisch advies. Je kunt een geanonimiseerd gesprek zelf downloaden. Bewaar dit alleen op een veilig eigen apparaat.</p>
                 {!sidebarOpen && <CrisisNote style={{ marginTop: "14px", maxWidth: "560px", fontSize: "12px" }} />}
               </div>}
               {lightMode && <p role="status" style={{ fontSize: "12px", color: K.kleur.tekstZacht, lineHeight: 1.5, margin: "0 0 8px" }}>Je hebt vandaag je berichten met de uitgebreide coach gebruikt. De coach helpt je verder in een lichtere versie. Morgen staat de uitgebreide coach weer voor je klaar.</p>}
@@ -689,18 +656,13 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
               <textarea aria-label="Jouw bericht" ref={taRef} style={{ ...g.chatTa, ...(history.length === 0 ? { minHeight: "110px" } : {}) }} value={input} readOnly={loading}
                 onChange={e => { changeInput(e.target.value); if (taRef.current) { taRef.current.style.height = "auto"; taRef.current.style.height = Math.min(taRef.current.scrollHeight, 120) + "px"; } }}
                 enterKeyHint="enter"
-                placeholder="Plak hier het bericht van je ex, of beschrijf de situatie..." rows={1} />
+                placeholder="Beschrijf de situatie in algemene woorden, zonder herkenbare details…" rows={1} />
+              <label style={{display:"flex", gap:"8px", marginTop:"8px", fontSize:"12px", color:C.muted}}><input type="checkbox" checked={privacyConfirmed} disabled={loading} onChange={e => setPrivacyConfirmed(e.target.checked)} /> Ik heb namen, herkenbare details en gevoelige gegevens verwijderd (ook die van mezelf en mijn kind).</label>
               <div style={{ ...g.inputRow, flexWrap: "wrap", justifyContent: history.length > 0 ? "space-between" : "flex-end" }}>
                 {history.length > 0 && <button type="button" style={g.attachBtn(false)} onClick={downloadConversation} disabled={loading} title="Sla dit gesprek op als bestand op je eigen apparaat">↓ Gesprek downloaden</button>}
-                <button type="button" aria-label="Bericht versturen" style={g.sendBtn(loading || (!input.trim() && !pendingImg))} onClick={send} disabled={loading || (!input.trim() && !pendingImg)}>Versturen →</button>
+                <button type="button" aria-label="Bericht versturen" style={g.sendBtn(loading || !privacyConfirmed || (!input.trim() && !pendingImg))} onClick={send} disabled={loading || !privacyConfirmed || (!input.trim() && !pendingImg)}>Versturen →</button>
               </div>
-              {conversationOwner.current && <div style={{ fontSize: "12px", lineHeight: 1.5, color: C.muted, marginTop: "10px", display: "grid", gap: "6px" }}>
-                <label><input type="checkbox" checked={rememberDraft} disabled={loading} onChange={e => toggleRememberDraft(e.target.checked)} /> Bewaar mijn concept tijdens het wisselen van apps (30 min)</label>
-                {!sidebarOpen && <label><input type="checkbox" checked={rememberConversation} disabled={loading} onChange={e => toggleRememberConversation(e.target.checked)} /> Onthoud mijn laatste gesprek op dit apparaat</label>}
-                <span>Vink beide aan als je tekst én gesprekscontext wilt hervatten. Alleen op je eigen apparaat: concepten maximaal 30 minuten in dit tabblad, het laatste gesprek maximaal 30 dagen in deze browser. Geen serverarchief; bij uitloggen worden de lokale kopieën gewist.</span>
-                {draftError && <span role="alert">{draftError}</span>}
-                {!sidebarOpen && storageError && <span role="alert">{storageError}</span>}
-              </div>}
+              <p style={{fontSize:"12px",color:C.muted}}>Concepten en gesprekken worden tijdelijk niet meer in de browseropslag bewaard. Houd dit tabblad open als je wilt wisselen tussen apps.</p>
               <p id="dictation-hint" style={{ fontSize: "11px", color: C.muted, lineHeight: 1.5, margin: "8px 0 0" }}>Wil je inspreken? Gebruik het microfoontje van je eigen toetsenbord, als dit lokaal werkt. Controleer de tekst vóór versturen. De Bot ontvangt geen audio.</p>
               <div className="composer-hints" style={{ display: "flex", justifyContent: "space-between", gap: "18px", marginTop: "10px", lineHeight: 1.6 }}>
                 <span className="keyboard-hint" style={{ fontSize: "10px", color: C.muted }}>Enter voor een nieuwe regel</span>

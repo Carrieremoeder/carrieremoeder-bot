@@ -14,14 +14,10 @@ const get=(auth=true)=>new Request(origin+'/api/transcribe',{headers:auth?{Autho
 const post=(body=wav,site=origin)=>new Request(origin+'/api/transcribe',{method:'POST',headers:{Authorization:'Bearer '+token,Origin:site,'Content-Type':'audio/wav'},body});
 let n=0;
 const mock=async(url,opt)=>{n++;assert(url.startsWith('https://westeurope.api.cognitive.microsoft.com/'));assert.equal(opt.body.get('definition'),'{"locales":["nl-NL"],"profanityFilterMode":"None"}');assert.equal(opt.body.get('audio').size,wav.length);return Response.json({combinedPhrases:[{text:'Morgen gaat de gymtas mee.'}]});};
-assert.equal((await transcribe(get(false),fake,mock)).status,401);
-assert.deepEqual(await (await transcribe(get(),{},mock)).json(),{enabled:false});
-assert.equal((await transcribe(post(),{},mock)).status,503);
-assert.equal((await transcribe(post(wav,'https://other.example'),fake,mock)).status,403);
-assert.equal((await transcribe(post(wav.slice(1)),fake,mock)).status,400);
+assert.equal((await transcribe(get(false),fake,mock)).status,410);
+assert.equal((await transcribe(get(),{},mock)).status,410);
+assert.equal((await transcribe(post(),fake,mock)).status,410);
 assert.equal(n,0);
-assert.deepEqual(await (await transcribe(post(),fake,mock)).json(),{text:'Morgen gaat de gymtas mee.'});
-assert.equal(n,1);
 // Fake mic capture: verify waveform values really reflect signal, no upload until Stop.
 let processor, stopped=0;
 const node=()=>({connect(){},disconnect(){}});

@@ -9,7 +9,7 @@ async function freshAccess(contact) {
   // Abonnees én gestopte abonnees opnieuw controleren: wie alsnog betaalt, krijgt zo vanzelf weer toegang.
   const linked = billingContactId(contact) !== String(contact.id);
   if (linked || /^(abonnee|gestopt|herroepen)/i.test(currentStatus(contact))) {
-    try { contact = await syncStatus(contact); } catch (error) { if (linked) return false; console.error('Bot status:', { status: error?.status || 0, detail: String(error?.detail || error?.message || '').slice(0, 200) }); }
+    try { contact = await syncStatus(contact); } catch (error) { if (linked) return false; console.error('Bot status:', { status: error?.status || 0 }); }
   }
   return canUseBot(contact);
 }
@@ -100,7 +100,7 @@ export default async function handler(req, res) {
       if (contact && await freshAccess(contact)) {
         const recentlySent = Date.now() - issuedAtOfLink(currentLoginField(contact)) < RESEND_COOLDOWN_MS;
         if (!recentlySent) {
-          const link = `${publicUrl(req)}/?login=${createLoginToken(contact.id, Date.now(), req.body?.remember === true)}`;
+          const link = `${publicUrl(req)}/?login=${createLoginToken(contact.id, Date.now(), false)}`;
           if (contact.unsubscribed === true) {
             // Geen herinschrijving: alleen een aangevraagde, noodzakelijke servicemail.
             // Bewaar het veld voor dezelfde 60-secondenlimiet als de reguliere route.
@@ -128,7 +128,7 @@ export default async function handler(req, res) {
 
     return res.status(400).json({ error: 'Ongeldige aanvraag.' });
   } catch (error) {
-    console.error('Bot session:', { type: error?.name || 'error', status: error?.status || 0, detail: String(error?.detail || error?.message || '').slice(0, 300) });
+    console.error('Bot session:', { type: error?.name || 'error', status: error?.status || 0 });
     return res.status(503).json({ error: 'Inloggen lukt momenteel niet. Probeer het over een paar minuten opnieuw.' });
   }
 }

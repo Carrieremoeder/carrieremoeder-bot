@@ -1,6 +1,6 @@
-/assets/dictation.worker-*
-  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval' blob:; connect-src 'self'; worker-src 'none'
+/*
   Referrer-Policy: no-referrer
-/dictation-v1/*
-  Cache-Control: public, max-age=31536000, immutable
   X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Permissions-Policy: microphone=(), camera=(), geolocation=()
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'

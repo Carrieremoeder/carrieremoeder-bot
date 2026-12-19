@@ -7,7 +7,7 @@ import opzeggen from '../../api/opzeggen.js';
 import opzegCheck from '../../api/opzeg-check.js';
 import herroepen from '../../api/herroepen.js';
 
-import { transcribe } from '../../api/transcribe.js';
+
 
 const routes = { chat, session, sync, opzeggen, 'opzeg-check': opzegCheck, herroepen };
 
@@ -71,12 +71,14 @@ export async function onRequest(context) {
   for (const [key, value] of Object.entries(env)) if (typeof value === 'string') process.env[key] = value;
 
   const name = Array.isArray(params.route) ? params.route.join('/') : String(params.route || '');
-  if (name === 'transcribe') return transcribe(request, env);
+  if (name === 'transcribe') return Response.json({ enabled: false, error: 'Audio wordt niet verwerkt.' }, { status: 410, headers: { 'Cache-Control': 'no-store' } });
   const handler = routes[name];
   if (!handler) return new Response(JSON.stringify({ error: 'Niet gevonden' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
 
   let body;
   if (!['GET', 'HEAD'].includes(request.method)) {
+    if (name === 'chat' && !request.headers.get('Content-Type')?.toLowerCase().startsWith('application/json')) return Response.json({error:'Alleen tekst via JSON.'},{status:415});
+    if (name === 'chat' && Number(request.headers.get('Content-Length') || 0) > 400000) return Response.json({error:'Bericht te groot.'},{status:413});
     const text = await request.text();
     if (text) {
       try { body = JSON.parse(text); } catch {

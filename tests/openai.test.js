@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import handler from '../api/chat.js';
 import { setSession } from '../lib/security.js';
 
-test('OpenAI coach contract and authentication', async t => {
+test('Azure coach contract and authentication', async t => {
   process.env.BOT_SESSION_SECRET = 'test-secret-'.repeat(4);
   process.env.OPENAI_API_KEY = 'test-only';
   delete process.env.BOT_MODEL;
-  delete process.env.AZURE_OPENAI_API_KEY;
+  process.env.AZURE_OPENAI_API_KEY = 'azure-test';
   delete process.env.AZURE_OPENAI_ENDPOINT;
   delete process.env.AZURE_OPENAI_DEPLOYMENT;
   const token = setSession({ setHeader() {} }, 'TEST-CODE');
@@ -22,15 +22,15 @@ test('OpenAI coach contract and authentication', async t => {
       return new Response(typeof upstream === 'string' ? upstream : JSON.stringify(upstream || { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'Ik help je.' }] }] }), { status: options.status || 200 });
     };
     const res = { chunks: [], setHeader() {}, write(chunk) { this.chunks.push(chunk); }, status(n) { this.code = n; return this; }, json(data) { this.data = data; return this; }, end() { this.ended = true; } };
-    await handler({ method: 'POST', headers: { host: 'bot.example', origin: options.origin || 'https://bot.example', authorization: options.anonymous ? '' : `Bearer ${token}` }, body: { messages, stream: options.stream } }, res);
+    await handler({ method: 'POST', headers: { host: 'bot.example', origin: options.origin || 'https://bot.example', authorization: options.anonymous ? '' : `Bearer ${token}` }, body: { privacyConfirmed: options.confirmed !== false, messages, stream: options.stream } }, res);
     return res;
   }
   await t.test('text and history reach OpenAI with server instructions, without storage', async () => {
     const res = await run([{ role: 'user', content: 'Hoi' }, { role: 'assistant', content: 'Hallo' }, { role: 'user', content: [{ type: 'text', text: 'Help' }] }]);
     assert.equal(res.code, 200);
     assert.equal(res.data.content[0].text, 'Ik help je.');
-    assert.equal(calls[0].url, 'https://api.openai.com/v1/responses');
-    assert.equal(calls[0].headers.Authorization, 'Bearer test-only');
+    assert.equal(calls[0].url, 'https://carrieremoeder-7227-resource.openai.azure.com/openai/v1/responses');
+    assert.equal(calls[0].headers['api-key'], 'azure-test');
     assert.equal(calls[0].body.model, 'gpt-5.6-luna');
     assert.equal(calls[0].body.store, false);
     assert.equal(calls[0].body.reasoning.effort, 'low');
@@ -50,6 +50,16 @@ test('OpenAI coach contract and authentication', async t => {
       assert.equal((await run([{ role: 'user', content }])).code, 400);
       assert.equal(calls.length, 0);
     }
+  });
+  await t.test('privacy gate before any AI call', async () => {
+    for (const text of ['Piet Jansen heeft ADHD', 'mail: test@example.com', 'mijn ex is veroordeeld', '1234 AB', 'Mijn kind heeft een diagnose']) {
+      assert.equal((await run([{role:'user', content:text}])).code,422);
+      assert.equal(calls.length,0);
+    }
+    assert.equal((await run([{role:'assistant',content:'Piet Jansen'},{role:'user',content:'Hoi'}])).code,422);
+    assert.equal(calls.length,0);
+    assert.equal((await run([{role:'user',content:'Hoi'}],{confirmed:false})).code,422);
+    assert.equal(calls.length,0);
   });
   await t.test('stream forwards text only, requires completion and hides upstream errors', async () => {
     const frame = e => 'data: ' + JSON.stringify(e) + '\n\n';

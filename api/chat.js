@@ -2,12 +2,8 @@ import { readEvents } from '../lib/coachStream.js';
 import { BOT_INSTRUCTIES } from '../lib/botInstructions.js';
 import { requireCode, sameOrigin } from '../lib/security.js';
 
-// De coach draait op de Responses API: eerst Microsoft Azure OpenAI in de EU Data Zone,
-// met OpenAI (VS) alleen als vangnet bij een storing, time-out of drukte bij Azure.
-// Privacy: `store: false` zorgt dat het antwoord niet wordt bewaard voor latere opvraging,
-// en deze server slaat zelf geen gespreksinhoud op en logt die ook niet.
-// OPENAI_BASE_URL is optioneel, bijvoorbeeld https://eu.api.openai.com voor EU-dataresidentie (als je OpenAI-project dat ondersteunt).
-const openaiUrl = () => `${(process.env.OPENAI_BASE_URL || 'https://api.openai.com').replace(/\/+$/, '')}/v1/responses`;
+// Uitsluitend Azure; bij uitval geen externe terugval.
+import { privacyIssue, PRIVACY_MESSAGE } from "../lib/privacyGuard.js";
 const AZURE_DEFAULT_ENDPOINT = 'https://carrieremoeder-7227-resource.openai.azure.com/openai/v1';
 const DEFAULT_MODEL = 'gpt-5.6-luna';
 export const CONTENT_FILTER_MESSAGE = 'Dit bericht kon de coach niet verwerken. Probeer het in je eigen woorden en zonder de heftigste details opnieuw. Ben je of is je kind in gevaar? Bel 112. Bij huiselijk geweld: Veilig Thuis, 0800-2000.';
@@ -15,17 +11,11 @@ export const CONTENT_FILTER_MESSAGE = 'Dit bericht kon de coach niet verwerken. 
 // Volgorde van aanbieders. Azure alleen als de sleutel is ingesteld; OpenAI als vangnet.
 export function providers(env = process.env) {
   const list = [];
-  if (env.AZURE_OPENAI_API_KEY) list.push({
+  if (env.AZURE_OPENAI_API_KEY && (!env.AZURE_OPENAI_ENDPOINT || env.AZURE_OPENAI_ENDPOINT.replace(/\/+$/, "") === AZURE_DEFAULT_ENDPOINT)) list.push({
     name: 'azure',
     url: `${(env.AZURE_OPENAI_ENDPOINT || AZURE_DEFAULT_ENDPOINT).replace(/\/+$/, '')}/responses`,
     headers: { 'api-key': env.AZURE_OPENAI_API_KEY },
     model: env.AZURE_OPENAI_DEPLOYMENT || DEFAULT_MODEL
-  });
-  if (env.OPENAI_API_KEY) list.push({
-    name: 'openai',
-    url: openaiUrl(),
-    headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}` },
-    model: env.BOT_MODEL || DEFAULT_MODEL
   });
   return list;
 }
@@ -63,9 +53,11 @@ export default async function handler(req, res) {
   try {
     if (!(await requireCode(req, res))) return;
     const messages = req.body?.messages;
-    if (!Array.isArray(messages) || !messages.length || messages.length > 30 || JSON.stringify(messages).length > 7_000_000 || messages.some(m => !['user', 'assistant'].includes(m?.role))) return res.status(400).json({ error: 'Ongeldig gesprek' });
+    if (!Array.isArray(messages) || !messages.length || messages.length > 10 || JSON.stringify(messages).length > 100_000 || messages.some(m => !['user', 'assistant'].includes(m?.role)) || messages.at(-1)?.role !== 'user') return res.status(400).json({ error: 'Ongeldig gesprek' });
     let input;
     try { input = messages.map(toOpenAI); } catch { return res.status(400).json({ error: 'Ongeldige berichtinhoud of bestandstype.' }); }
+    if (privacyIssue(messages)) return res.status(422).json({ error: PRIVACY_MESSAGE });
+    if (req.body?.privacyConfirmed !== true) return res.status(422).json({ error: PRIVACY_MESSAGE });
     const chain = providers();
     if (!chain.length) return res.status(503).json({ error: 'AI is nog niet ingesteld.' });
     const streaming = req.body?.stream === true;
@@ -82,6 +74,7 @@ export default async function handler(req, res) {
           method: 'POST',
           headers: { ...provider.headers, 'Content-Type': 'application/json' },
           signal: controller.signal,
+          redirect: 'error',
           body: JSON.stringify({
             model: provider.model,
             instructions: BOT_INSTRUCTIES,
@@ -99,7 +92,8 @@ export default async function handler(req, res) {
         continue;
       }
       clearTimeout(headerTimer);
-      setTimeout(() => controller.abort(), 55_000);
+      const bodyTimer = setTimeout(() => controller.abort(), 55_000);
+      bodyTimer?.unref?.();
       if (response.ok) {
         if (i > 0) console.warn('Bot AI: vangnet gebruikt', { provider: provider.name });
         break;
@@ -110,8 +104,7 @@ export default async function handler(req, res) {
       console.error('Bot AI upstream:', {
         provider: provider.name,
         status: response.status,
-        type: String(upstream?.error?.type || 'unknown').slice(0, 80),
-        code: String(upstream?.error?.code || 'unknown').slice(0, 80)
+        filtered: isContentFilter(upstream)
       });
       if (isContentFilter(upstream)) return res.status(422).json({ error: CONTENT_FILTER_MESSAGE });
       if (last || !retryable(response.status)) return res.status(502).json({ error: 'De coach is tijdelijk niet beschikbaar.' });

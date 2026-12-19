@@ -25,11 +25,11 @@ export function createTabSession({ storage, persistentStorage, navigationType, n
     return now() - value.lastActive < (value.persistent ? REMEMBER_MS : IDLE_MS);
   }
   // Onthouden toegang op dit apparaat mag altijd worden hersteld.
-  try { const remembered = JSON.parse(persistentStorage?.getItem(REMEMBER_KEY) || 'null'); if (valid(remembered) && remembered.persistent) session = remembered; } catch {}
+  try { persistentStorage?.removeItem(REMEMBER_KEY); } catch {}
   // A new or duplicated tab must not inherit authentication. Only a reload
   // may restore this tab's session; normal launches always start at login.
   if (!session && navigationType === 'reload') {
-    try { const saved = JSON.parse(storage?.getItem(SESSION_KEY) || 'null'); if (valid(saved)) session = saved; } catch {}
+    try { const saved = JSON.parse(storage?.getItem(SESSION_KEY) || 'null'); if (valid(saved) && !saved.persistent) session = saved; } catch {}
   }
   save();
   function clear(reason = '') {
@@ -43,7 +43,7 @@ export function createTabSession({ storage, persistentStorage, navigationType, n
   }
   return {
     token,
-    start(value, persistent = false) { session = { token: value, lastActive: now() }; if (persistent) session.persistent = true; save(); },
+    start(value, persistent = false) { session = { token: value, lastActive: now() };  save(); },
     persistent() { return Boolean(token() && session.persistent); },
     replace(value) { if (token()) { session.token = value; save(); } },
     clear,

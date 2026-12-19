@@ -38,37 +38,5 @@ async function boundedBody(request){
   }finally{for(const c of chunks)c.fill(0);reader.releaseLock();}
 }
 export async function transcribe(request,env,fetcher=fetch){
-  const method=request.method;
-  if(!['GET','POST'].includes(method))return reply({error:'Ongeldige aanvraag'},405);
-  if(method==='POST' && request.headers.get('Origin')!==new URL(request.url).origin)return reply({error:'Ongeldige aanvraag'},403);
-  try{
-    if(!currentCode({headers:{authorization:request.headers.get('Authorization')}}))return reply({error:'Log opnieuw in.'},401);
-  }catch{return reply({error:'Er ging iets mis.'},500);}
-  const config=speechConfig(env);
-  if(method==='GET')return reply({enabled:!!config});
-  if(!config)return reply({error:'Azure-inspreken is nog niet beschikbaar.'},503);
-  if(request.headers.get('Content-Type')!=='audio/wav')return reply({error:'Ongeldig audioformaat'},415);
-  if(Number(request.headers.get('Content-Length'))>MAX)return reply({error:'Opname is te lang'},413);
-  let bytes;
-  try{bytes=await boundedBody(request);}catch{return reply({error:'Ongeldige opname'},400);}
-  if(!validWav(bytes)){bytes.fill(0);return reply({error:'Ongeldige opname'},400);}
-  const controller=new AbortController();
-  const cancel=()=>controller.abort();
-  request.signal.addEventListener('abort',cancel,{once:true});
-  if(request.signal.aborted)cancel();
-  const timer=setTimeout(cancel,55000);
-  try{
-    const form=new FormData();
-    form.append('audio',new Blob([bytes],{type:'audio/wav'}),'voice.wav');
-    form.append('definition',JSON.stringify({locales:['nl-NL'],profanityFilterMode:'None'}));
-    bytes.fill(0);
-    const response=await fetcher(`https://${config.region}.api.cognitive.microsoft.com/speechtotext/transcriptions:transcribe?api-version=2025-10-15`,{
-      method:'POST',headers:{'Ocp-Apim-Subscription-Key':config.key},body:form,signal:controller.signal,redirect:'error'
-    });
-    if(!response.ok)return reply({error:'Uitschrijven is tijdelijk niet beschikbaar.'},502);
-    const result=await response.json();
-    const text=(Array.isArray(result.combinedPhrases)?result.combinedPhrases:[]).map(p=>typeof p.text==='string'?p.text:'').join(' ').trim().slice(0,20000);
-    return reply({text});
-  }catch{return reply({error:'Uitschrijven is tijdelijk niet beschikbaar.'},502);}
-  finally{bytes.fill(0);clearTimeout(timer);request.signal.removeEventListener('abort',cancel);}
+  return reply({enabled:false,error:'Audio wordt niet verwerkt.'},410);
 }

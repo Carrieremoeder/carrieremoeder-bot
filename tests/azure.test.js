@@ -5,7 +5,7 @@ import { setSession } from '../lib/security.js';
 
 const ok = text => new Response(JSON.stringify({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text }] }] }), { status: 200 });
 
-test('Azure EU first, OpenAI only as fallback', async t => {
+test('Azure only, no fallback', async t => {
   process.env.BOT_SESSION_SECRET = 'test-secret-'.repeat(4);
   process.env.OPENAI_API_KEY = 'openai-test';
   process.env.AZURE_OPENAI_API_KEY = 'azure-test';
@@ -25,17 +25,17 @@ test('Azure EU first, OpenAI only as fallback', async t => {
       return next;
     };
     const res = { chunks: [], setHeader() {}, flushHeaders() {}, write(c) { this.chunks.push(c); }, status(n) { this.code = n; return this; }, json(d) { this.data = d; return this; }, end() { this.ended = true; } };
-    await handler({ method: 'POST', headers: { host: 'bot.example', origin: 'https://bot.example', authorization: `Bearer ${token}` }, body: { messages: [{ role: 'user', content: 'Hoi' }], stream } }, res);
+    await handler({ method: 'POST', headers: { host: 'bot.example', origin: 'https://bot.example', authorization: `Bearer ${token}` }, body: { privacyConfirmed: true, messages: [{ role: 'user', content: 'Hoi' }], stream } }, res);
     return res;
   }
 
   await t.test('provider order and settings', () => {
     const list = providers();
-    assert.deepEqual(list.map(p => p.name), ['azure', 'openai']);
+    assert.deepEqual(list.map(p => p.name), ['azure']);
     assert.equal(list[0].url, 'https://carrieremoeder-7227-resource.openai.azure.com/openai/v1/responses');
     assert.equal(list[0].headers['api-key'], 'azure-test');
     assert.equal(list[0].model, 'gpt-5.6-luna');
-    assert.deepEqual(providers({ OPENAI_API_KEY: 'x' }).map(p => p.name), ['openai']);
+    assert.deepEqual(providers({ OPENAI_API_KEY: 'x' }).map(p => p.name), []);
   });
 
   await t.test('normal answer comes from Azure, OpenAI is not called', async () => {
@@ -48,13 +48,11 @@ test('Azure EU first, OpenAI only as fallback', async t => {
     assert.equal(calls[0].headers.Authorization, undefined);
   });
 
-  await t.test('Azure outage, busy or network error falls back to OpenAI', async () => {
-    for (const failure of [new Response('{}', { status: 503 }), new Response('{}', { status: 429 }), new Error('network')]) {
+  await t.test('Azure failure must never fall back', async () => {
+    for (const failure of [new Response('{}',{status:503}),new Response('{}',{status:429}),new Error('network')]) {
       const res = await run([failure, ok('Vangnet.')]);
-      assert.equal(res.code, 200);
-      assert.equal(res.data.content[0].text, 'Vangnet.');
-      assert.equal(calls.length, 2);
-      assert.equal(calls[1].url, 'https://api.openai.com/v1/responses');
+      assert.ok([500,502].includes(res.code));
+      assert.equal(calls.length, 1);
     }
   });
 
