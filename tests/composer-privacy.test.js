@@ -10,3 +10,32 @@ test('identifiers and special-category information remain blocked', () => {
   assert.equal(privacyIssue([{role:'user', content:'Stuur het naar test@example.org.'}]), true);
   assert.equal(privacyIssue([{role:'user', content:'Mijn kind heeft een diagnose gekregen.'}]), true);
 });
+
+test('ordinary dates, threat of a complaint and general co-parenting context are not blocked', () => {
+  for(const content of [
+    'Mijn ex wil de kinderen op 24/12/2026 om 14 uur ophalen.',
+    'We hadden in 2026 om de week een wissel.',
+    'Mijn ex dreigt aangifte te doen als ik niet akkoord ga.',
+    'Hoe reageer ik op een bericht over therapie?',
+    'Mijn kind is ziek en ik wil de wissel verplaatsen.',
+    'Ik wil grenzen stellen als mijn ex dreigt met Veilig Thuis.',
+    'Kan ik zelf kiezen wanneer ik reageer?',
+  ]) assert.equal(privacyIssue([{role:'user',content}]),false,content);
+});
+test('direct identifiers and concrete sensitive facts still block before AI', () => {
+  for(const content of [
+    'Piet Jansen komt morgen.', '1234 ab', 'Mijn kind heeft ADHD.',
+    'Mijn dochter Sophie gaat morgen.', 'Je haalt Sophie zelf maar op.',
+    'geboren op 12/01/2017', 'Mijn kind krijgt medicatie.',
+    'Mijn ex is veroordeeld.', 'Mijn ex is gearresteerd.',
+    'Mijn kind heeft een diagnose gekregen.', 'Mijn ex heeft aangifte gedaan van fraude.',
+    'Mijn adres is Dorpstraat 1.', 'Mijn nummer is 0612345678',
+  ]) assert.equal(privacyIssue([{role:'user',content}]),true,content);
+});
+test('likely single-name suggestions stay local and preserve the rest of the text', async () => {
+  const {replaceLikelyNames,privacyFinding}=await import('../lib/privacyGuard.js');
+  const raw='Je haalt Sophie zelf maar op.';
+  assert.equal(replaceLikelyNames(raw),'Je haalt [naam] zelf maar op.');
+  assert.equal(privacyIssue([{role:'user',content:replaceLikelyNames(raw)}]),false);
+  assert.equal(privacyFinding([{role:'assistant',content:'Gebruik Grey Rock. Bij ziekte kun je een afspraak verplaatsen.'},{role:'user',content:'Dank je, wat stuur ik terug?'}]),null);
+});

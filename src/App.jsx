@@ -1,4 +1,4 @@
-import { privacyIssue, PRIVACY_MESSAGE } from "../lib/privacyGuard.js";
+import { privacyFinding, replaceLikelyNames, PRIVACY_MESSAGE, SENSITIVE_PRIVACY_MESSAGE, HISTORY_PRIVACY_MESSAGE, NAME_REPLACEMENT_MESSAGE } from "../lib/privacyGuard.js";
 import { CONVERSATION_KEY, DRAFT_KEY, CONVERSATION_TTL, DRAFT_TTL, getRecord, importStorageKey, readEncrypted, writeEncrypted, normalizeConversation } from "./localConversation.js";
 import { prepareTurn, lastUserIndex, copyText, shouldShowComposer } from "./chatActions.js";
 import { readCoachReply } from "../lib/coachStream.js";
@@ -472,10 +472,21 @@ export default function App() {
     if(regenerate && (input.trim() || editIndex!==null)) return;
     const generation = sessionGeneration.current;
     const msg = input.trim();
+    if (!regenerate) {
+      const proposed = replaceLikelyNames(msg);
+      if (proposed.includes("[naam]") && proposed !== msg) {
+        changeInput(proposed);
+        setChatStatus(NAME_REPLACEMENT_MESSAGE);
+        setPrivacyConfirmed(false);
+        return;
+      }
+    }
     const nh=prepareTurn(history,msg,{editIndex,regenerate});
     if(!nh)return;
-    if(privacyIssue(nh.slice(-10))) {
-      setChatError(PRIVACY_MESSAGE);
+    const recent=nh.slice(-10);
+    const finding=privacyFinding(recent);
+    if(finding) {
+      setChatError(finding.index!==recent.length-1 ? HISTORY_PRIVACY_MESSAGE : finding.kind==="sensitive" ? SENSITIVE_PRIVACY_MESSAGE : PRIVACY_MESSAGE);
       setPrivacyConfirmed(false);
       return;
     }

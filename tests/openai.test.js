@@ -89,3 +89,29 @@ test('Azure coach contract and authentication', async t => {
   });
 });
 
+
+test('privacy regression: ordinary context goes only to Azure; direct names do not', async t => {
+  process.env.BOT_SESSION_SECRET = 'test-secret-'.repeat(4);
+  process.env.AZURE_OPENAI_API_KEY = 'azure-test';
+  const token=setSession({setHeader(){}},'TEST-CODE');
+  const orig=globalThis.fetch;
+  let calls=[];
+  t.after(()=>{globalThis.fetch=orig});
+  globalThis.fetch=async (url,init)=>{
+    calls.push({url,body:JSON.parse(init.body)});
+    return new Response(JSON.stringify({status:'completed',output:[{type:'message',content:[{type:'output_text',text:'Voorbeeldantwoord'}]}]}),{status:200});
+  };
+  async function request(messages){
+    const res={setHeader(){},status(n){this.code=n;return this;},json(d){this.data=d;return this;},end(){}};
+    await handler({method:'POST',headers:{host:'bot.example',origin:'https://bot.example',authorization:'Bearer '+token},body:{privacyConfirmed:true,messages}},res);
+    return res;
+  }
+  assert.equal((await request([{role:'user',content:'Mijn ex dreigt aangifte te doen als ik op 24/12/2026 niet kan wisselen.'},{role:'assistant',content:'Gebruik Grey Rock. Bij ziekte kun je een afspraak verplaatsen.'},{role:'user',content:'Wat kan ik terugsturen?'}])).code,200);
+  assert.equal(calls.length,1);
+  assert.match(calls[0].url,/^https:\/\/carrieremoeder-7227-resource\.openai\.azure\.com\//);
+  assert.equal(calls[0].body.store,false);
+  for(const content of ['Je haalt Sophie zelf maar op.','Mijn kind heeft een diagnose gekregen.','Mijn kind zit in therapie.','Mijn ex is veroordeeld.','Stuur naar test@example.com']){
+    assert.equal((await request([{role:'user',content}])).code,422,content);
+  }
+  assert.equal(calls.length,1);
+});

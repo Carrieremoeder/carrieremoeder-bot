@@ -3,7 +3,7 @@ import { BOT_INSTRUCTIES } from '../lib/botInstructions.js';
 import { requireCode, sameOrigin } from '../lib/security.js';
 
 // Uitsluitend Azure; bij uitval geen externe terugval.
-import { privacyIssue, PRIVACY_MESSAGE } from "../lib/privacyGuard.js";
+import { privacyFinding, PRIVACY_MESSAGE, SENSITIVE_PRIVACY_MESSAGE, HISTORY_PRIVACY_MESSAGE } from "../lib/privacyGuard.js";
 const AZURE_DEFAULT_ENDPOINT = 'https://carrieremoeder-7227-resource.openai.azure.com/openai/v1';
 const DEFAULT_MODEL = 'gpt-5.6-luna';
 export const CONTENT_FILTER_MESSAGE = 'Dit bericht kon de coach niet verwerken. Probeer het in je eigen woorden en zonder de heftigste details opnieuw. Ben je of is je kind in gevaar? Bel 112. Bij huiselijk geweld: Veilig Thuis, 0800-2000.';
@@ -56,7 +56,8 @@ export default async function handler(req, res) {
     if (!Array.isArray(messages) || !messages.length || messages.length > 10 || JSON.stringify(messages).length > 100_000 || messages.some(m => !['user', 'assistant'].includes(m?.role)) || messages.at(-1)?.role !== 'user') return res.status(400).json({ error: 'Ongeldig gesprek' });
     let input;
     try { input = messages.map(toOpenAI); } catch { return res.status(400).json({ error: 'Ongeldige berichtinhoud of bestandstype.' }); }
-    if (privacyIssue(messages)) return res.status(422).json({ error: PRIVACY_MESSAGE });
+    const finding = privacyFinding(messages);
+    if (finding) return res.status(422).json({ error: finding.index !== messages.length-1 ? HISTORY_PRIVACY_MESSAGE : finding.kind === 'sensitive' ? SENSITIVE_PRIVACY_MESSAGE : PRIVACY_MESSAGE });
     if (req.body?.privacyConfirmed !== true) return res.status(422).json({ error: PRIVACY_MESSAGE });
     const chain = providers();
     if (!chain.length) return res.status(503).json({ error: 'AI is nog niet ingesteld.' });
