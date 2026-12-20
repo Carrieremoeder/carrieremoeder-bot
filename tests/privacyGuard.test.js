@@ -17,3 +17,12 @@ test('jaartallen zijn geen postcode, echte postcodes en namen wel blokkeren', ()
   assert.equal(privacyIssue([{ role: 'user', content: 'Jan Jansen zegt dat het niet kan' }]), true);
   assert.equal(privacyIssue([{ role: 'assistant', content: 'Piet Jansen' }]), true);
 });
+
+test('feestdagen, zinsbegin en coachkopjes worden niet als naam gezien', () => {
+  for (const content of ['Eerste Kerstdag ben ik bij mijn moeder', 'Op Nieuwjaarsdag wil ik de kinderen', 'Goede Vrijdag', 'Hoi Sanne, ik kom morgen']) {
+    assert.equal(privacyIssue([{ role: 'user', content }]), false, content);
+  }
+  assert.equal(privacyIssue([{ role: 'assistant', content: '**Mogelijk Antwoord**\nPrima, tot zaterdag.' }]), false);
+  assert.equal(privacyIssue([{ role: 'user', content: 'Op Sanne Jansen kun je niet rekenen' }]), true);
+  assert.equal(privacyIssue([{ role: 'user', content: 'Jan de Vries zegt' }]), true);
+});
