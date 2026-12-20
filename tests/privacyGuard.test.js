@@ -26,3 +26,12 @@ test('feestdagen, zinsbegin en coachkopjes worden niet als naam gezien', () => {
   assert.equal(privacyIssue([{ role: 'user', content: 'Op Sanne Jansen kun je niet rekenen' }]), true);
   assert.equal(privacyIssue([{ role: 'user', content: 'Jan de Vries zegt' }]), true);
 });
+
+test('instanties en plaatsnamen mogen, volledige namen niet', () => {
+  for (const content of ['Wijkteam Den Helder belde', 'Jeugdzorg Noord-Holland', 'GGD Hollands Noorden', 'Ik woon in Den Helder', 'Rechtbank Noord-Holland', 'Gemeente Hollands Kroon']) {
+    assert.equal(privacyIssue([{ role: 'user', content }]), false, content);
+  }
+  for (const content of ['Ik zag Sanne Jansen', 'bij Sanne Jansen', 'Jan de Vries zegt']) {
+    assert.equal(privacyIssue([{ role: 'user', content }]), true, content);
+  }
+});
