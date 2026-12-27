@@ -16,6 +16,38 @@ test('bedenktijd: 14 kalenderdagen na de dag van aankoop', () => {
   assert.equal(withinWithdrawalPeriod(null, new Date()), false);
 });
 
+// De tests gebruiken alleen datums en de bestaande gemockte API's: geen echte abonnementen of betalingen.
+const nlDate = date => new Date(date + 'T12:00:00+01:00');
+for (const [label, purchase, lastDay, nextDay] of [
+  ['zaterdag/kerstweekend', '2026-12-12', '2026-12-28', '2026-12-29'],
+  ['eerste kerstdag', '2026-12-11', '2026-12-28', '2026-12-29'],
+  ['nieuwjaarsdag plus weekend', '2026-12-18', '2027-01-04', '2027-01-05'],
+  ['Good Friday en tweede paasdag', '2027-03-12', '2027-03-30', '2027-03-31'],
+  ['Koningsdag', '2027-04-13', '2027-04-28', '2027-04-29'],
+  ['Bevrijdingsdag, Hemelvaart en gelijkgestelde dag', '2027-04-21', '2027-05-10', '2027-05-11'],
+  ['Hemelvaart en gelijkgestelde dag', '2027-04-22', '2027-05-10', '2027-05-11'],
+  ['gelijkgestelde dag 7 mei 2027', '2027-04-23', '2027-05-10', '2027-05-11'],
+  ['tweede pinksterdag', '2027-05-03', '2027-05-18', '2027-05-19'],
+  ['gelijkgestelde dag 28 april 2028', '2028-04-14', '2028-05-01', '2028-05-02'],
+  ['gelijkgestelde dag 26 mei 2028', '2028-05-12', '2028-05-29', '2028-05-30'],
+  ['zondag zonder feestdagen', '2027-06-06', '2027-06-21', '2027-06-22'],
+  ['werkdag ondanks feestdagen binnen de termijn', '2027-12-15', '2027-12-29', '2027-12-30'],
+]) {
+  test(`bedenktijd: ${label}`, () => {
+    assert.equal(withinWithdrawalPeriod(nlDate(purchase), nlDate(lastDay)), true);
+    assert.equal(withinWithdrawalPeriod(nlDate(purchase), nlDate(nextDay)), false);
+  });
+}
+
+test('verlengde termijn eindigt om Nederlandse middernacht, ook in zomertijd', () => {
+  const start = nlDate('2027-04-21');
+  assert.equal(withinWithdrawalPeriod(start, new Date('2027-05-10T21:59:59.999Z')), true);
+  assert.equal(withinWithdrawalPeriod(start, new Date('2027-05-10T22:00:00Z')), false);
+  assert.equal(withinWithdrawalPeriod(start, nlDate('2027-04-20')), false);
+  assert.equal(withinWithdrawalPeriod(new Date('invalid'), new Date()), false);
+  assert.equal(withinWithdrawalPeriod(start, null), false);
+});
+
 test('terugbetaling naar rato van begonnen dagen', () => {
   const start = new Date('2026-12-01T10:00:00Z'); // periode van 31 dagen
   const r = computeRefund(1300, start, new Date('2026-12-05T09:00:00Z'));
@@ -67,6 +99,19 @@ test('bevestigen: stopt direct, sluit toegang af en betaalt terug', async () => 
   assert.ok(calls.some(c => c[0] === 'PATCH' && /^herroepen per/.test(c[2].fields[0].value)));
   // Volgorde: eerst stoppen, dan terugbetalen.
   assert.ok(calls.findIndex(c => /\/cancel$/.test(c[1])) < calls.findIndex(c => /refunds$/.test(c[1])));
+});
+
+test('automatische verwerking op verlengde termijn rekent vanaf ontvangst, niet verwerking', async () => {
+  const purchase = nlDate('2026-12-12');
+  const received = nlDate('2026-12-28');
+  const extendedSub = { ...sub, createdAt: purchase.toISOString() };
+  const extendedPayment = { ...payment, createdAt: purchase.toISOString(), paidAt: purchase.toISOString() };
+  const calls = fake({ sub: extendedSub, payment: extendedPayment });
+  const result = await confirmWithdrawal({ ...ref, receivedAt: received.getTime() }, nlDate('2026-12-31'));
+  const expected = computeRefund(1300, purchase, received);
+  assert.equal(result.ok, true);
+  assert.equal(result.refundCents, expected.refundCents);
+  assert.equal(calls.find(c => /refunds$/.test(c[1]))[2].amount.value, (expected.refundCents / 100).toFixed(2));
 });
 
 test('al teruggestort: niet nog een keer', async () => {
