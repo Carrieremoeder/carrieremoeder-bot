@@ -162,6 +162,7 @@ export default function App() {
   const [editIndex, setEditIndex] = useState(null);
   const [copyStatus, setCopyStatus] = useState(null);
   const [chatStatus, setChatStatus] = useState("");
+  const [privacyReview, setPrivacyReview] = useState("");
   const [installPrompt, setInstallPrompt] = useState(null);
   const [installHelp, setInstallHelp] = useState(false);
   const [installed, setInstalled] = useState(() => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true);
@@ -233,7 +234,7 @@ export default function App() {
       setRememberDraft(false); setDraftError(""); setDraftRestored(false);
       conversationOwner.current = ""; setRememberConversation(false); setStorageError("");
       setSettingsOpen(false); setLoggedIn(false); setConsentNeeded(false); setConsentError(""); setHistory([]); setConversations([]); setActiveId(null); setPrivacyConfirmed(false);
-      setInput(""); setSelectedSituation(null); setPendingImg(null); setChatError(""); setChatStatus(""); setEditIndex(null); setCopyStatus(null); requestPending.current=false; setLoading(false); setUploadingImg(false); setIdleSeconds(null); setLightMode(false);
+      setInput(""); setSelectedSituation(null); setPendingImg(null); setChatError(""); setChatStatus(""); setPrivacyReview(""); setEditIndex(null); setCopyStatus(null); requestPending.current=false; setLoading(false); setUploadingImg(false); setIdleSeconds(null); setLightMode(false);
       setSessionNotice(reason === 'idle' ? 'Je gesprek is gesloten na 30 minuten zonder activiteit. Als je toegang hebt onthouden, kun je verdergaan op dit apparaat.' : reason === 'expired' ? 'Je sessie is verlopen. Log opnieuw in om verder te gaan.' : '');
     });
     clearLegacy();
@@ -366,7 +367,7 @@ export default function App() {
       .catch(()=>setDraftError("Je concept kon niet worden bewaard."));
   }
   function changeInput(value,id=activeId,editing=editIndex) {
-    setInput(value); setDraftRestored(false); setChatError(""); setChatStatus(""); storeDraft(value,id,false,editing);
+    setInput(value); setDraftRestored(false); setChatError(""); setChatStatus(""); setPrivacyReview(""); storeDraft(value,id,false,editing);
   }
   function chooseSituation(q) {
     // Mount the input during the tap so mobile Safari can focus it directly.
@@ -477,7 +478,7 @@ export default function App() {
       if (suggestion) {
         flushSync(() => {
           changeInput(suggestion.text);
-          setChatStatus(suggestion.status);
+          setPrivacyReview(suggestion.status);
         });
         // Make the first substitution visible even in a long pasted letter.
         const field = taRef.current;
@@ -495,7 +496,9 @@ export default function App() {
     const recent=nh.slice(-10);
     const finding=privacyFinding(recent);
     if(finding) {
-      setChatError(finding.index!==recent.length-1 ? HISTORY_PRIVACY_MESSAGE : finding.kind==="sensitive" ? SENSITIVE_PRIVACY_MESSAGE : PRIVACY_MESSAGE);
+      setChatError("");
+      setChatStatus("");
+      setPrivacyReview(finding.index!==recent.length-1 ? HISTORY_PRIVACY_MESSAGE : finding.kind==="sensitive" ? SENSITIVE_PRIVACY_MESSAGE : PRIVACY_MESSAGE);
       setPrivacyConfirmed(false);
       return;
     }
@@ -512,7 +515,7 @@ export default function App() {
       setActiveId(id); currentId = id;
     }
 
-    setChatError(""); setChatStatus(""); setCopyStatus(null);
+    setChatError(""); setChatStatus(""); setPrivacyReview(""); setCopyStatus(null);
     if(!regenerate) {
       storeDraft(input,currentId);
       setDraftRestored(false); setInput("");
@@ -671,6 +674,9 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
 .header-actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
 .small-action{border:0;background:transparent;color:var(--tekst-meta,#6b5344);font-size:12px;padding:8px 6px;min-height:36px;font-family:inherit;text-align:left;cursor:pointer;border-radius:8px}
 .message-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:3px;align-items:center}
+.privacy-check{background:#F6F2E9;color:#5A4E48;border:1px solid #EAE3D2;border-radius:14px;padding:10px 12px;margin:0 0 8px;font-size:13px;line-height:1.45;max-height:28dvh;overflow:auto;overflow-wrap:anywhere}
+.privacy-check strong{display:block;color:#6B5344;font-size:14px;margin-bottom:3px}
+.privacy-check p{margin:0}.privacy-check p+p{margin-top:5px}
 .composer-controls{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:5px}
 .send-control{background:#6B5344!important;color:white;border:1px solid #6B5344;padding:9px 16px;border-radius:12px;min-height:44px;font-weight:600;cursor:pointer}
 .composer-options input{width:18px;height:18px;flex-shrink:0}
@@ -780,7 +786,12 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
               {chatError && <p role="alert" style={g.err}>{chatError}</p>}{chatStatus && <p role="status" className="composer-status">{chatStatus}</p>}
               {draftRestored && <p role="status" style={{ fontSize: "13px", color: K.kleur.tekstZacht, margin: "0 0 8px" }}>{draftRestored}</p>}
               {editIndex!==null && <p className="composer-status">Je bewerkt je laatste bericht. <button className="small-action" type="button" disabled={loading} onClick={()=>{setEditIndex(null);changeInput("",activeId,null);}}>Annuleren</button></p>}
-              {composerVisible && <> <textarea aria-label="Jouw bericht" ref={taRef} style={{ ...g.chatTa, borderRadius:"14px" }} value={input} readOnly={loading}
+              {privacyReview && composerVisible && <div id="local-privacy-check" className="privacy-check" role="status" aria-atomic="true" tabIndex={0}>
+                <strong>Even je privacy beschermen 🤎</strong>
+                <p>{privacyReview}</p>
+                {privacyReview!==HISTORY_PRIVACY_MESSAGE && <p>Ook voornamen kunnen herkenbaar zijn. Gebruik bijvoorbeeld ‘vader’, ‘de partner van vader’ of ‘de kinderen’.</p>}
+              </div>}
+              {composerVisible && <> <textarea aria-label="Jouw bericht" aria-describedby={privacyReview ? "local-privacy-check" : undefined} ref={taRef} style={{ ...g.chatTa, borderRadius:"14px" }} value={input} readOnly={loading}
                 onChange={e => { changeInput(e.target.value); if (taRef.current) { taRef.current.style.height = "auto"; taRef.current.style.height = Math.min(taRef.current.scrollHeight, 120) + "px"; } }}
                 enterKeyHint="enter"
                 placeholder="Vertel me wat er speelt…" rows={1} />

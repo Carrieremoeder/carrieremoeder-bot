@@ -34,3 +34,20 @@ test('remaining private information stays blocked and safety context is not sile
   }
   assert.equal(privacyFinding([{role:'user',content:letter},{role:'user',content:'En nu?'}]).index, 0);
 });
+
+test('sensitive pasted letters use neutral markers, not inferred relationships or echoed names', () => {
+  const draft = suggestPrivateDraft('Beste Nora,\nEva, de partner van vader, had een psychose. Mila en Finn waren erbij. Hoe reageer ik?');
+  assert.equal(draft.text, 'Beste [naam],\n[naam], de partner van vader, had een [medische informatie]. [naam] en [naam] waren erbij. Hoe reageer ik?');
+  assert.match(draft.status, /Nog niet verstuurd/);
+  assert.doesNotMatch(draft.status, /Nora|Eva|Mila|Finn|psychose/);
+  assert.equal(suggestPrivateDraft(draft.text), null);
+  assert.equal(check(draft.text), undefined);
+});
+test('routine communication stays unchanged; safety context survives review', () => {
+  for (const msg of ['Hoi Nora, gaat de wissel door?', 'Mila en Finn gaan morgen naar school.', 'Kan ik om 15 uur bij school zijn?']) {
+    assert.equal(suggestPrivateDraft(msg), null);
+    assert.equal(check(msg), undefined);
+  }
+  const msg = 'Er was een psychose. Vader en Moeder waren erbij. Er is nu geen acuut gevaar. Wat kan ik antwoorden?';
+  assert.equal(suggestPrivateDraft(msg).text, msg.replace('psychose', '[medische informatie]'));
+});
