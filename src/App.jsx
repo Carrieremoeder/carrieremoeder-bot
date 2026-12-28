@@ -1,4 +1,4 @@
-import { privacyFinding, replaceLikelyNames, PRIVACY_MESSAGE, SENSITIVE_PRIVACY_MESSAGE, HISTORY_PRIVACY_MESSAGE, NAME_REPLACEMENT_MESSAGE } from "../lib/privacyGuard.js";
+import { privacyFinding, suggestPrivateDraft, PRIVACY_MESSAGE, SENSITIVE_PRIVACY_MESSAGE, HISTORY_PRIVACY_MESSAGE } from "../lib/privacyGuard.js";
 import { CONVERSATION_KEY, DRAFT_KEY, CONVERSATION_TTL, DRAFT_TTL, getRecord, importStorageKey, readEncrypted, writeEncrypted, normalizeConversation } from "./localConversation.js";
 import { prepareTurn, lastUserIndex, copyText, shouldShowComposer } from "./chatActions.js";
 import { readCoachReply } from "../lib/coachStream.js";
@@ -473,10 +473,19 @@ export default function App() {
     const generation = sessionGeneration.current;
     const msg = input.trim();
     if (!regenerate) {
-      const proposed = replaceLikelyNames(msg);
-      if (proposed.includes("[naam]") && proposed !== msg) {
-        changeInput(proposed);
-        setChatStatus(NAME_REPLACEMENT_MESSAGE);
+      const suggestion = suggestPrivateDraft(msg);
+      if (suggestion) {
+        flushSync(() => {
+          changeInput(suggestion.text);
+          setChatStatus(suggestion.status);
+        });
+        // Make the first substitution visible even in a long pasted letter.
+        const field = taRef.current;
+        const start = suggestion.text.indexOf(suggestion.marker);
+        if (field && start >= 0) {
+          field.focus();
+          field.setSelectionRange(start, start + suggestion.marker.length);
+        }
         setPrivacyConfirmed(false);
         return;
       }
