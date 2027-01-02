@@ -39,3 +39,16 @@ test('likely single-name suggestions stay local and preserve the rest of the tex
   assert.equal(privacyIssue([{role:'user',content:replaceLikelyNames(raw)}]),false);
   assert.equal(privacyFinding([{role:'assistant',content:'Gebruik Grey Rock. Bij ziekte kun je een afspraak verplaatsen.'},{role:'user',content:'Dank je, wat stuur ik terug?'}]),null);
 });
+
+test('vaste kindletters blijven intact in geplakte appjes en vervolgberichten zonder de privacycontrole te verzwakken', async () => {
+  const { suggestPrivateDraft } = await import('../lib/privacyGuard.js');
+  const chat = [
+    { role: 'user', content: 'Mijn ex: Kind A zei tegen Kind B dat de tas thuis lag.' },
+    { role: 'assistant', content: 'Wie heeft de tas nu?' },
+    { role: 'user', content: 'Kind B heeft de tas, Kind A neemt hem morgen mee.' },
+  ];
+  for (const {content} of chat) assert.equal(suggestPrivateDraft(content), null);
+  assert.equal(privacyIssue(chat), false);
+  assert.equal(privacyIssue([...chat, {role:'user', content:'Kind A is bij Sophie Jansen.'}]), true);
+  assert.equal(privacyIssue([...chat, {role:'user', content:'Kind B heeft een diagnose gekregen.'}]), true);
+});

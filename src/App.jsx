@@ -101,6 +101,8 @@ function CrisisNote({ style }) {
   </p>;
 }
 
+const childNameTip = "Vervang kindernamen door ‘Kind A’, ‘Kind B’ enzovoort. Gebruik per kind steeds dezelfde letter, ook als je appjes plakt.";
+
 function ConsentScreen({ styles: g, onAnswer, onLogout, saving, error }) {
   const link = { color: K.kleur.tekst, textDecoration: "underline", textUnderlineOffset: "3px" };
   return <div style={{ ...g.loginWrap, maxWidth: "560px", margin: "40px auto" }}>
@@ -108,7 +110,7 @@ function ConsentScreen({ styles: g, onAnswer, onLogout, saving, error }) {
     <div style={{ fontSize: "14px", lineHeight: 1.75, color: K.kleur.tekstZacht }}>
       <p style={{ margin: "0 0 12px" }}><strong>Je praat met een AI-coach.</strong> De Bot is een computerprogramma, geen mens. AI kan fouten maken. De Bot geeft geen juridisch, therapeutisch, psychologisch of medisch advies; jij beslist zelf wat je met een antwoord doet.</p>
       <p style={{ margin: "0 0 12px" }}><strong>Wij houden geen centraal gespreksarchief bij.</strong> Je tekst wordt verwerkt om het antwoord te maken; technische verwerking bij leveranciers blijft mogelijk. Wil je een gesprek houden, dan kun je het zelf downloaden.</p>
-      <p style={{ margin: "0 0 12px" }}><strong>Deel zo min mogelijk.</strong> Vervang namen door bijvoorbeeld "mijn ex" of "onze zoon" en laat adressen, scholen en telefoonnummers weg. Deel geen gevoelige gegevens over je ex, je kinderen of anderen.</p>
+      <p style={{ margin: "0 0 12px" }}><strong>Deel zo min mogelijk.</strong> {childNameTip} Gebruik voor anderen bijvoorbeeld ‘mijn ex’ of ‘de leerkracht’. Laat adressen, scholen en telefoonnummers weg. Deel geen gevoelige gegevens over je ex, je kinderen of anderen.</p>
       <p>Deel ook geen gevoelige gegevens over jezelf. De tekstcontrole is een hulpmiddel en herkent niet alle persoonsgegevens.</p>
     </div>
     {error && <p role="alert" style={g.err}>{error}</p>}
@@ -658,6 +660,7 @@ export default function App() {
   }
 
   const composerVisible=shouldShowComposer({history,input,selectedSituation,loading});
+  const showNameTip = !privacyReview && !loading && history.length === 0;
 
   const CSS = `
 ${K.TOKENS_CSS}
@@ -789,12 +792,13 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
               {privacyReview && composerVisible && <div id="local-privacy-check" className="privacy-check" role="status" aria-atomic="true" tabIndex={0}>
                 <strong>Even je privacy beschermen 🤎</strong>
                 <p>{privacyReview}</p>
-                {privacyReview!==HISTORY_PRIVACY_MESSAGE && <p>Ook voornamen kunnen herkenbaar zijn. Gebruik bijvoorbeeld ‘vader’, ‘de partner van vader’ of ‘de kinderen’.</p>}
+                {privacyReview!==HISTORY_PRIVACY_MESSAGE && <p>Ook voornamen kunnen herkenbaar zijn. {childNameTip}</p>}
               </div>}
-              {composerVisible && <> <textarea aria-label="Jouw bericht" aria-describedby={privacyReview ? "local-privacy-check" : undefined} ref={taRef} style={{ ...g.chatTa, borderRadius:"14px" }} value={input} readOnly={loading}
+              {composerVisible && <> <textarea aria-label="Jouw bericht" aria-describedby={privacyReview ? "local-privacy-check" : showNameTip ? "child-name-tip" : undefined} ref={taRef} style={{ ...g.chatTa, borderRadius:"14px" }} value={input} readOnly={loading}
                 onChange={e => { changeInput(e.target.value); if (taRef.current) { taRef.current.style.height = "auto"; taRef.current.style.height = Math.min(taRef.current.scrollHeight, 120) + "px"; } }}
                 enterKeyHint="enter"
                 placeholder="Vertel me wat er speelt…" rows={1} />
+              {showNameTip && <p id="child-name-tip" className="privacy-reminder">{childNameTip}</p>}
               <p id="privacy-reminder" className="privacy-reminder">Met versturen of een nieuw antwoord bevestig je dat je geen namen, herkenbare of gevoelige gegevens deelt.</p></>}
               <div className="composer-controls">
                 <button type="button" className="small-action" aria-expanded={settingsOpen} onClick={()=>setSettingsOpen(open=>!open)}>⚙ Bewaren &amp; opties</button>
