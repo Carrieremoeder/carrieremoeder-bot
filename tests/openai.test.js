@@ -39,6 +39,21 @@ test('Azure coach contract and authentication', async t => {
     assert.equal(calls[0].body.input[1].content, 'Hallo');
     assert.equal(calls[0].body.input[2].content[0].type, 'input_text');
   });
+  await t.test('coach receives the clarification rule and the original message with the parent’s reply', async () => {
+    const original = { role: 'user', content: 'Mijn ex vraagt: Klopt het dat je zei dat ik niet meer bel?' };
+    const question = { role: 'assistant', content: 'Deel geen namen. Wat heb je zelf over bellen gezegd?' };
+    const reply = { role: 'user', content: 'Ik zei dat het bellen wat later zou worden.' };
+    for (const turn of [[original], [original, question, reply], [{ role: 'user', content: 'Mijn ex vraagt of de gymtas morgen mee kan. Ik geef hem mee.' }]]) {
+      const res = await run(turn);
+      assert.equal(res.code, 200);
+      const { instructions, input } = calls[0].body;
+      assert.deepEqual(input, turn);
+      assert.match(instructions, /Vraag alleen door als[^.]+wezenlijk verandert/);
+      assert.match(instructions, /precies één korte, neutrale vraag[^.]+\. Stop daar en wacht op het antwoord/);
+      assert.match(instructions, /Na het antwoord[^.]+alle acht onderdelen/);
+      assert.doesNotMatch(instructions, /Bij een verduidelijking of gewone vervolgvraag/);
+    }
+  });
   await t.test('unauthenticated and cross-origin requests never reach AI', async () => {
     assert.equal((await run([{ role: 'user', content: 'Hoi' }], { anonymous: true })).code, 401);
     assert.equal(calls.length, 0);
